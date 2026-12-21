@@ -3979,20 +3979,21 @@ label.reset-row.is-disabled:hover {
 }
 
 @media (max-width: 739px) and (orientation: portrait) {
-  /* Portrait phones: lift the bottom controls above the Netlify badge. */
+  /* Portrait phones: two dock rows so every tool and action is a thumb-sized target.
+     Everything above the dock steps up by the extra row height. */
   .cab-menu {
-    bottom: calc(var(--netlify-safe-y) + 80px);
+    bottom: calc(var(--netlify-safe-y) + 120px);
   }
 
   #viewport.cab-view .rig-panel {
-    bottom: calc(var(--netlify-safe-y) + 210px);
-    max-height: min(calc(100% - 512px), calc(100% - var(--netlify-safe-y) - 210px - var(--hud-rig-top, 224px)));
+    bottom: calc(var(--netlify-safe-y) + 280px);
+    max-height: min(calc(100% - 582px), calc(100% - var(--netlify-safe-y) - 280px - var(--hud-rig-top, 224px)));
   }
 
   /* The rig panel scrolls inside the space below the progress card and mission pill. */
   .rig-panel {
-    bottom: calc(var(--netlify-safe-y) + 80px);
-    max-height: min(calc(100% - 380px), calc(100% - var(--netlify-safe-y) - 80px - var(--hud-rig-top, 224px)));
+    bottom: calc(var(--netlify-safe-y) + 120px);
+    max-height: min(calc(100% - 420px), calc(100% - var(--netlify-safe-y) - 120px - var(--hud-rig-top, 224px)));
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -4004,15 +4005,42 @@ label.reset-row.is-disabled:hover {
 
   .toast-stack {
     top: auto;
-    bottom: calc(var(--netlify-safe-y) + 132px);
+    bottom: calc(var(--netlify-safe-y) + 186px);
   }
 
   .hint-bar {
-    bottom: calc(var(--netlify-safe-y) + 72px);
+    bottom: calc(var(--netlify-safe-y) + 120px);
   }
 
   .tool-dock {
     bottom: calc(var(--netlify-safe-y) + 8px);
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .dock-sep {
+    display: none;
+  }
+
+  .tool,
+  .dock-btn {
+    height: 46px;
+    gap: 2px;
+  }
+
+  .dock-btn .ico {
+    width: 18px;
+    height: 18px;
+  }
+
+  .dock-btn.detonate b {
+    position: static;
+    min-width: 14px;
+    height: 14px;
+    margin-left: 0;
+    font-size: 8px;
   }
 }
 
@@ -6913,6 +6941,92 @@ ul.phase-checks li::before {
   .obj-daily {
     padding: 3px 5px;
     font-size: 7.5px;
+  }
+}
+
+@media (max-width: 760px) and (orientation: landscape) and (max-height: 340px) {
+  /* Very short landscape phones: the two-row dock reaches higher, so fold the run goals away to keep the card clear. */
+  .obj-goals {
+    display: none;
+  }
+}
+
+@media (min-width: 530px) and (max-width: 760px) and (orientation: landscape) {
+  /* Landscape phones 530-760 px wide: two dock rows keep every button a thumb-sized target,
+     and the controls above the dock step up by the extra row. */
+  .tool-dock {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .dock-sep {
+    display: none;
+  }
+
+  .tool,
+  .dock-btn {
+    height: 42px;
+    gap: 2px;
+  }
+
+  .tool-ico {
+    width: clamp(22px, 6vw, 28px);
+    height: clamp(22px, 6vw, 28px);
+  }
+
+  .dock-btn .ico {
+    width: 18px;
+    height: 18px;
+  }
+
+  .dock-btn.detonate b {
+    position: static;
+    min-width: 14px;
+    height: 14px;
+    margin-left: 0;
+    font-size: 8px;
+  }
+
+  .cab-menu {
+    bottom: 116px;
+  }
+
+  /* The rig panel scrolls inside the space below the top bar and above the dock. */
+  .rig-panel {
+    bottom: 116px;
+    max-height: calc(100% - 174px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* The mission pill tucks above the dock when the rig panel is open. */
+  #app.has-rig #viewport:not(.cab-view) .mission-pill {
+    bottom: 116px;
+  }
+
+  /* Cab view: on short screens the rig panel is pinned under the top bar, so cap it above the dock. */
+  #viewport.cab-view .rig-panel {
+    max-height: calc(100% - 172px);
+  }
+}
+
+@media (min-width: 530px) and (max-width: 760px) and (orientation: landscape) and (min-height: 431px) {
+  /* Taller landscape screens keep the hint bar and toasts above the two-row dock. */
+  .hint-bar {
+    bottom: 122px;
+  }
+
+  .toast-stack {
+    top: auto;
+    bottom: 174px;
+  }
+}
+
+@media (min-width: 530px) and (max-width: 760px) and (orientation: landscape) and (min-height: 641px) {
+  #viewport.cab-view .rig-panel {
+    bottom: 258px;
   }
 }
 

@@ -289,6 +289,12 @@ const EXTRA_MIN_X = -27;
 const EXTRA_MAX_X = 27;
 const EXTRA_MIN_Z = -9;
 const EXTRA_MAX_Z = 14.5;
+// Finger-sized margins: a thumb is wider than a small prop or a wrecking ball on a phone screen.
+const BALL_TOUCH_SLOP = 24;
+const EXTRA_TOUCH_SLOP = 24;
+// A tap on a touch screen wobbles a little, so a touch must move further before it counts as a drag.
+const BLAST_DRAG_PX = 7;
+const BLAST_DRAG_TOUCH_PX = 14;
 
 /** Ground height under a point: the pad top on the pad, street level (0) everywhere else. */
 function groundYAt(x: number, z: number): number {
@@ -2489,13 +2495,13 @@ export class Game {
     }
 
     if (this.tool === 'wreck') {
-      const slop = e.pointerType === 'touch' ? 24 : 0;
+      const slop = e.pointerType === 'touch' ? BALL_TOUCH_SLOP : 0;
       if (this.hitsBall(e.clientX, e.clientY, slop) && this.ballBody && !this.autoSwing) {
         this.startBallDrag(e);
         return;
       }
       // Pressing on a placed object or vehicle picks it up instead of orbiting.
-      const item = this.pickExtra(e.clientX, e.clientY);
+      const item = this.pickExtra(e.clientX, e.clientY, e.pointerType === 'touch' ? EXTRA_TOUCH_SLOP : 0);
       if (item) {
         this.startExtraDrag(item, e.clientX, e.clientY);
         return;
@@ -2511,6 +2517,12 @@ export class Game {
         this.blastDown = { block: pick.block, point: pick.point, x: e.clientX, y: e.clientY };
         this.dragState = 'pending-blast';
       } else {
+        // A finger that lands just beside a small prop grabs the prop instead of orbiting.
+        const near = e.pointerType === 'touch' ? this.pickExtra(e.clientX, e.clientY, EXTRA_TOUCH_SLOP) : null;
+        if (near) {
+          this.startExtraDrag(near, e.clientX, e.clientY);
+          return;
+        }
         this.dragState = 'orbit';
         this.updateCursor();
       }
@@ -2519,7 +2531,7 @@ export class Game {
 
     // Orbit tool: a press on a placed item moves it; anywhere else orbits the camera.
     if (this.tool === 'orbit') {
-      const item = this.pickExtra(e.clientX, e.clientY);
+      const item = this.pickExtra(e.clientX, e.clientY, e.pointerType === 'touch' ? EXTRA_TOUCH_SLOP : 0);
       if (item) {
         this.startExtraDrag(item, e.clientX, e.clientY);
         return;
@@ -2536,11 +2548,36 @@ export class Game {
     return this.extras.find((e) => e.uid === block.extraUid) ?? null;
   }
 
-  /** Finds the placed object or vehicle under the pointer, if any. */
-  private pickExtra(clientX: number, clientY: number): ExtraItem | null {
+  /**
+   * Finds the placed object or vehicle under the pointer, if any.
+   * When slopPx is set and the ray hits no block at all, the nearest placed
+   * object whose blocks sit within that many screen pixels is used instead.
+   * This lets a finger grab a small prop on a phone screen.
+   */
+  private pickExtra(clientX: number, clientY: number, slopPx = 0): ExtraItem | null {
     if (!this.extras.length) return null;
     const pick = this.pickBlock(clientX, clientY);
-    return pick ? this.extraForBlock(pick.block) : null;
+    if (pick) return this.extraForBlock(pick.block);
+    if (slopPx <= 0) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    this.camera.updateMatrixWorld();
+    let best: ExtraItem | null = null;
+    let bestDist = slopPx;
+    for (const b of this.blocks) {
+      if (b.role !== 'extra') continue;
+      const t = b.body.translation();
+      this.tmpV.set(t.x, t.y, t.z).project(this.camera);
+      const sx = rect.left + ((this.tmpV.x + 1) / 2) * rect.width;
+      const sy = rect.top + ((1 - (this.tmpV.y + 1) / 2)) * rect.height;
+      const dist = Math.hypot(clientX - sx, clientY - sy);
+      if (dist >= bestDist) continue;
+      const item = this.extras.find((e) => e.uid === b.extraUid);
+      if (item) {
+        best = item;
+        bestDist = dist;
+      }
+    }
+    return best;
   }
 
   private startExtraDrag(item: ExtraItem, clientX: number, clientY: number): void {
@@ -2695,7 +2732,8 @@ export class Game {
         this.lastPX = e.clientX;
         this.lastPY = e.clientY;
         const moved = Math.hypot(e.clientX - this.downPX, e.clientY - this.downPY);
-        if (moved > 7) {
+        const dragPx = e.pointerType === 'touch' ? BLAST_DRAG_TOUCH_PX : BLAST_DRAG_PX;
+        if (moved > dragPx) {
           const blast = this.blastDown;
           const extra = blast ? this.extraForBlock(blast.block) : null;
           this.blastDown = null;
