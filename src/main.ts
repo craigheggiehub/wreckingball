@@ -1022,7 +1022,7 @@ root.innerHTML = /* html */ `
         <div class="panel-head">
           <div class="eyebrow">SITE DRESSING</div>
           <h2>Scatter the props.</h2>
-          <p class="lead">Place objects on the pad to smash, blast, or use as barricades. They are built from blocks too.</p>
+          <p class="lead">Place objects on the pad to smash, blast, or use as barricades. Drag any placed object to move it to a new spot. They are built from blocks too.</p>
         </div>
         <div class="library-search">
           <input type="search" id="search-object" data-search="object" placeholder="Search objects by name or description" aria-label="Search objects" autocomplete="off" spellcheck="false">
@@ -1035,7 +1035,7 @@ root.innerHTML = /* html */ `
         <div class="panel-head">
           <div class="eyebrow">MOTOR POOL</div>
           <h2>Park a vehicle.</h2>
-          <p class="lead">Vehicles park on the street as stacks of blocks. Nothing on this site is indestructible.</p>
+          <p class="lead">Vehicles park on the street as stacks of blocks. Drag a placed vehicle to move it. Nothing on this site is indestructible.</p>
         </div>
         <div class="library-search">
           <input type="search" id="search-vehicle" data-search="vehicle" placeholder="Search vehicles by name or description" aria-label="Search vehicles" autocomplete="off" spellcheck="false">
@@ -1750,7 +1750,7 @@ function cardHtml(bp: Blueprint): string {
           <h3>${escapeHtml(bp.name)}</h3>
           ${bp.custom ? `<button class="mini-icon" type="button" data-delete="${escapeHtml(bp.id)}" title="Remove custom blueprint" aria-label="Remove ${escapeHtml(bp.name)}">${ICONS.trash}</button>` : ''}
         </div>
-        <div class="bp-meta"><span>${height} m tall</span><i></i><span>${bp.size[0]} × ${bp.size[2]} cells</span><i></i><span>${isBuilding ? 'Sectional' : bp.category === 'vehicle' ? 'Parked' : 'Movable'}</span></div>
+        <div class="bp-meta"><span>${height} m tall</span><i></i><span>${bp.size[0]} × ${bp.size[2]} cells</span><i></i><span>${isBuilding ? 'Sectional' : 'Drag to move'}</span></div>
         <p class="bp-desc">${escapeHtml(bp.description)}</p>
         <button class="bp-action${isBuilding ? (isCurrent ? ' current' : ' primary') : ' secondary'}" type="button" data-use="${escapeHtml(bp.id)}">${actionLabel}</button>
       </div>
@@ -2737,7 +2737,10 @@ function bindHomeUi(): void {
       } else {
         switchTab(bp.category);
         const placed = game?.placeExtra(bp);
-        if (placed) renderCategory(bp.category);
+        if (placed) {
+          finishPlacingExtra();
+          renderCategory(bp.category);
+        }
         closeDrawerOnMobile();
       }
       return;
@@ -4747,7 +4750,7 @@ function updateHint(): void {
   } else if (currentTool === 'wreck' && game?.getRigState().view === 'cab') {
     text = 'You are in the cab. Slew, raise or lower, and adjust the rope from the Rig panel.';
   } else if (currentTool === 'wreck') {
-    text = 'Drag the ball back, then let go. Glue holds every block until an impact breaks it.';
+    text = 'Drag the ball back, then let go. Drag placed objects to move them. Glue holds every block until an impact breaks it.';
   } else if (currentTool === 'blast') {
     text =
       bombsPlanted > 0
@@ -4764,7 +4767,7 @@ function updateHint(): void {
       text = 'Click to call in a missile strike. Heavy damage at the impact point, only two per run.';
     }
   } else {
-    text = 'Drag to orbit the camera. Scroll to zoom. Keys 1 to 6 switch tools.';
+    text = 'Drag to orbit the camera, or drag a placed object to move it. Scroll to zoom. Keys 1 to 6 switch tools.';
   }
   const hint = el('#hintText');
   hint.textContent = text;
@@ -4787,6 +4790,13 @@ function selectTool(tool: Tool, silent = false): void {
   el('#detonateBtn').classList.toggle('is-suggested', tool === 'blast' && bombsPlanted > 0);
   updateHint();
   if (!silent) audio?.click();
+}
+
+/** After placing an object or vehicle, switch to Wrecking ball so it can be dragged straight away. */
+function finishPlacingExtra(): void {
+  // Leave the cockpit first so the site view and the drag hint are shown.
+  if (game?.getRigState().view === 'cab') applyViewPreset('hero');
+  selectTool('wreck', true);
 }
 
 function triggerSwing(): void {
@@ -5534,6 +5544,7 @@ function bindStaticUi(): void {
     if (bp.category === 'building') {
       loadMain(bp);
     } else if (game.placeExtra(bp)) {
+      finishPlacingExtra();
       renderCategory(bp.category);
       closeDrawerOnMobile();
     }
@@ -5991,7 +6002,9 @@ async function boot(): Promise<void> {
       },
       place: (id: string) => {
         const bp = libraryMap.get(id);
-        return bp && game ? game.placeExtra(bp) : false;
+        const placed = bp && game ? game.placeExtra(bp) : false;
+        if (placed) finishPlacingExtra();
+        return placed;
       },
       state: () => game?.getDebugState(),
       rig: () => {

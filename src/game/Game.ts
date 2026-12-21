@@ -78,6 +78,8 @@ interface Block {
   index: number;
   home: THREE.Vector3;
   role: 'structure' | 'extra';
+  /** Placed-item id for extra blocks, 0 for structure blocks. */
+  extraUid: number;
   bpId: string;
   gx: number;
   gy: number;
@@ -107,8 +109,13 @@ interface Bomb {
 }
 
 interface ExtraItem {
+  uid: number;
   bp: Blueprint;
+  /** Starting spot on the pad; only used when the item is first placed. */
   slot: number;
+  /** Current ground position. The player can drag the item to a new spot. */
+  x: number;
+  z: number;
 }
 
 interface PendingBlast {
@@ -153,7 +160,7 @@ interface CamPose {
 }
 
 const FIXED_DT = 1 / 60;
-const BLOCK_CAP = 1700;
+const BLOCK_CAP = 8000;
 // Debris past this rectangle counts as outside the contract containment area.
 const CONTAINMENT = { minX: -16, maxX: 16, minZ: -9, maxZ: 13.5 };
 type ModeStyle = { geos: Record<MatKey, THREE.BufferGeometry>; mats: Record<MatKey, THREE.Material> };
@@ -264,9 +271,9 @@ const OBJECT_SLOTS = [
 ];
 
 const VEHICLE_SLOTS = [
-  // Pad shoulders beside the crane base (one each side), kerbs along the road, and the far lane.
-  { x: 8.8, z: 2.5 },
-  { x: -8.8, z: 2.5 },
+  // Pad shoulders beside the crane base (one each side, outside the widest building footprint), kerbs along the road, and the far lane.
+  { x: 9.8, z: 2.5 },
+  { x: -9.8, z: 2.5 },
   { x: 12.9, z: 8.35 },
   { x: -12.9, z: 8.35 },
   { x: 19.5, z: 8.35 },
@@ -276,6 +283,17 @@ const VEHICLE_SLOTS = [
   { x: 23.2, z: 13.1 },
   { x: -23.2, z: 13.1 },
 ];
+
+// Where a placed object or vehicle can be dragged: the pad, the street and the nearby ground.
+const EXTRA_MIN_X = -27;
+const EXTRA_MAX_X = 27;
+const EXTRA_MIN_Z = -9;
+const EXTRA_MAX_Z = 14.5;
+
+/** Ground height under a point: the pad top on the pad, street level (0) everywhere else. */
+function groundYAt(x: number, z: number): number {
+  return Math.abs(x) <= PAD_HALF_W && Math.abs(z) <= PAD_HALF_D ? PAD_TOP : 0;
+}
 
 function clamp(v: number, a: number, b: number): number {
   return Math.max(a, Math.min(b, v));
@@ -321,6 +339,7 @@ export class Game {
 
   private currentBp: Blueprint | null = null;
   private extras: ExtraItem[] = [];
+  private nextExtraUid = 1;
   private targetBlocks: Block[] = [];
   private columns = new Map<string, Block[]>();
   private inactive = new Set<Block>();
@@ -426,7 +445,8 @@ export class Game {
   // Input
   private raycaster = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
-  private dragState: 'none' | 'orbit' | 'ball' | 'pending-blast' | 'pinch' = 'none';
+  private dragState: 'none' | 'orbit' | 'ball' | 'extra' | 'pending-blast' | 'pinch' = 'none';
+  private extraDrag: { item: ExtraItem; grabX: number; grabZ: number; planeY: number } | null = null;
   private activePointer: number | null = null;
   private pinchPointer: number | null = null;
   private pinchX = 0;
@@ -556,6 +576,7 @@ export class Game {
   setTool(tool: Tool): void {
     if (this.tool === tool) return;
     if (this.dragState === 'ball') this.cancelBallDrag();
+    else if (this.dragState === 'extra') this.endExtraDrag();
     this.tool = tool;
     this.hover = null;
     if (this.highlight) this.highlight.visible = false;
@@ -800,7 +821,7 @@ export class Game {
     const origin = { x: 0, y: PAD_TOP, z: 0 };
     const groupKey = `main-${++this.groupSeq}`;
     for (const cell of bp.cells) {
-      this.createBlock(cell, bp.size, origin, u, 'structure', bp.id, groupKey);
+      this.createBlock(cell, bp.size, origin, u, 'structure', bp.id, groupKey, 0);
     }
     this.targetBlocks = this.blocks.slice();
     this.objective = { total: this.targetBlocks.length, collapsed: 0, target: defaultTargetFor(bp) };
@@ -857,23 +878,75 @@ export class Game {
     const used = new Set(
       this.extras.filter((e) => e.bp.category === bp.category).map((e) => e.slot),
     );
-    const slot = slots.findIndex((_, i) => !used.has(i));
-    if (slot < 0) {
+    const free = slots.map((_, i) => i).filter((i) => !used.has(i));
+    if (!free.length) {
       this.callbacks.onToast(
         `No free ${bp.category} spots. Clear placed items or reset the scene.`,
         'warn',
       );
       return false;
     }
-    const item: ExtraItem = { bp, slot };
+    // Start in a free spot that does not overlap the building when one exists.
+    const slot = free.find((i) => this.extraSlotClear(slots[i], bp)) ?? free[0];
+    const s = slots[slot];
+    const item: ExtraItem = { uid: this.nextExtraUid++, bp, slot, x: s.x, z: s.z };
     this.extras.push(item);
     if (this.currentBp) {
       // Only spawn immediately when the scene is already built.
       this.spawnExtra(item);
-      this.callbacks.onToast(`${bp.name} placed on site.`, 'success');
+      this.callbacks.onToast(`${bp.name} placed on site. Drag it to move it.`, 'success');
       this.callbacks.onExtrasChanged?.(this.extras.length);
     }
     return true;
+  }
+
+  /** True when the item fits in the spot without touching the building footprint. */
+  private extraSlotClear(pos: { x: number; z: number }, bp: Blueprint): boolean {
+    const w = (bp.size[0] * bp.unit) / 2;
+    const d = (bp.size[2] * bp.unit) / 2;
+    // Allow the same small overhang past the pad edge that the start spots use.
+    if (Math.abs(pos.x) > PAD_HALF_W + 0.4 - w || Math.abs(pos.z) > PAD_HALF_D + 0.4 - d) return false;
+    if (!this.currentBp) return true;
+    const halfW = (this.currentBp.size[0] * this.currentBp.unit) / 2;
+    const halfD = (this.currentBp.size[2] * this.currentBp.unit) / 2;
+    return Math.abs(pos.x) - w >= halfW + 0.15 || Math.abs(pos.z) - d >= halfD + 0.15;
+  }
+
+  /** Moves a placed item so its centre sits at (x, z). Used by dragging and by checks. */
+  moveExtra(uid: number, x: number, z: number): boolean {
+    const item = this.extras.find((e) => e.uid === uid);
+    if (!item) return false;
+    this.moveExtraTo(item, clamp(x, EXTRA_MIN_X, EXTRA_MAX_X), clamp(z, EXTRA_MIN_Z, EXTRA_MAX_Z));
+    return true;
+  }
+
+  private moveExtraTo(item: ExtraItem, x: number, z: number): void {
+    const dx = x - item.x;
+    const dz = z - item.z;
+    const dy = groundYAt(x, z) - groundYAt(item.x, item.z);
+    if (dx === 0 && dy === 0 && dz === 0) return;
+    item.x = x;
+    item.z = z;
+    const dirty = new Set<Batch>();
+    for (const b of this.blocks) {
+      if (b.extraUid !== item.uid) continue;
+      const t = b.body.translation();
+      const nx = t.x + dx;
+      const ny = t.y + dy;
+      const nz = t.z + dz;
+      this.tmpV.set(nx, ny, nz);
+      b.body.setTranslation(this.tmpV, true);
+      if (b.active) {
+        // Moving a damaged item: stop it sliding so it settles in the new spot.
+        b.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        b.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        b.body.wakeUp();
+      }
+      b.home.set(nx, ny, nz);
+      this.syncBlockMatrix(b);
+      dirty.add(b.batch);
+    }
+    for (const batch of dirty) batch.mesh.instanceMatrix.needsUpdate = true;
   }
 
   clearExtras(): void {
@@ -1357,7 +1430,7 @@ export class Game {
       },
       view: this.currentView,
       cam: { ...this.camCur },
-      extraItems: this.extras.map((e) => ({ id: e.bp.id, slot: e.slot })),
+      extraItems: this.extras.map((e) => ({ id: e.bp.id, uid: e.uid, slot: e.slot, x: +e.x.toFixed(2), z: +e.z.toFixed(2) })),
       mode: this.mode.id,
       xray: this.xray,
       containment: this.getContainmentState(),
@@ -1379,6 +1452,7 @@ export class Game {
     role: 'structure' | 'extra',
     bpId: string,
     groupKey: string,
+    extraUid: number,
   ): Block | null {
     const batch = this.batches[cell.mat];
     if (!batch || batch.blocks.length >= BLOCK_CAP) return null;
@@ -1413,6 +1487,7 @@ export class Game {
       index,
       home: new THREE.Vector3(wx, wy, wz),
       role,
+      extraUid,
       bpId,
       gx: cell.x,
       gy: cell.y,
@@ -1432,6 +1507,8 @@ export class Game {
     column.push(block);
     batch.blocks.push(block);
     batch.mesh.count = batch.blocks.length;
+    // Block picking uses the batch bounding sphere, so mark it for a fresh fit.
+    batch.mesh.boundingSphere = null;
     batch.mesh.setColorAt(index, this.tmpColor.set(this.xray ? '#ffffff' : modeColor(cell.color, this.mode, cell.mat)));
     if (batch.mesh.instanceColor) batch.mesh.instanceColor.needsUpdate = true;
     this.dummy.position.set(wx, wy, wz);
@@ -1446,13 +1523,10 @@ export class Game {
 
   private spawnExtra(item: ExtraItem): void {
     const bp = item.bp;
-    const isObject = bp.category === 'object';
-    const slots = isObject ? OBJECT_SLOTS : VEHICLE_SLOTS;
-    const s = slots[item.slot] ?? slots[0];
-    const origin = { x: s.x, y: isObject ? PAD_TOP : 0.0, z: s.z };
-    const groupKey = `extra-${item.slot}-${bp.id}-${++this.groupSeq}`;
+    const origin = { x: item.x, y: groundYAt(item.x, item.z), z: item.z };
+    const groupKey = `extra-${item.uid}`;
     for (const cell of bp.cells) {
-      this.createBlock(cell, bp.size, origin, bp.unit, 'extra', bp.id, groupKey);
+      this.createBlock(cell, bp.size, origin, bp.unit, 'extra', bp.id, groupKey, item.uid);
     }
   }
 
@@ -1471,6 +1545,8 @@ export class Game {
     this.dummy.scale.setScalar(block.u);
     this.dummy.updateMatrix();
     block.batch.mesh.setMatrixAt(block.index, this.dummy.matrix);
+    // A moved block changes the batch bounds; picks refit them when needed.
+    block.batch.mesh.boundingSphere = null;
   }
 
   private clearSceneContent(): void {
@@ -1483,6 +1559,7 @@ export class Game {
     this.callbacks.onWeaponsChanged?.({ ...this.ammo });
     this.autoSwing = null;
     this.dragState = 'none';
+    this.extraDrag = null;
     this.blastDown = null;
     this.hover = null;
     this.pendingBlasts = [];
@@ -1522,6 +1599,7 @@ export class Game {
       const batch = this.batches[key];
       batch.blocks = [];
       batch.mesh.count = 0;
+      batch.mesh.boundingSphere = null;
     }
 
     this.removeBall();
@@ -2286,11 +2364,7 @@ export class Game {
   }
 
   private updateCursor(): void {
-    if (this.dragState === 'orbit') {
-      this.canvas.style.cursor = 'grabbing';
-      return;
-    }
-    if (this.dragState === 'ball') {
+    if (this.dragState === 'orbit' || this.dragState === 'ball' || this.dragState === 'extra') {
       this.canvas.style.cursor = 'grabbing';
       return;
     }
@@ -2347,6 +2421,7 @@ export class Game {
       // A second finger always starts a pinch zoom. It cancels a ball drag or pending charge first.
       if (this.pinchPointer === null && e.pointerType === 'touch') {
         if (this.dragState === 'ball') this.cancelBallDrag();
+        else if (this.dragState === 'extra') this.endExtraDrag();
         this.blastDown = null;
         this.pinchPointer = e.pointerId;
         this.pinchX = e.clientX;
@@ -2417,10 +2492,16 @@ export class Game {
       const slop = e.pointerType === 'touch' ? 24 : 0;
       if (this.hitsBall(e.clientX, e.clientY, slop) && this.ballBody && !this.autoSwing) {
         this.startBallDrag(e);
-      } else {
-        this.dragState = 'orbit';
-        this.updateCursor();
+        return;
       }
+      // Pressing on a placed object or vehicle picks it up instead of orbiting.
+      const item = this.pickExtra(e.clientX, e.clientY);
+      if (item) {
+        this.startExtraDrag(item, e.clientX, e.clientY);
+        return;
+      }
+      this.dragState = 'orbit';
+      this.updateCursor();
       return;
     }
 
@@ -2436,7 +2517,64 @@ export class Game {
       return;
     }
 
+    // Orbit tool: a press on a placed item moves it; anywhere else orbits the camera.
+    if (this.tool === 'orbit') {
+      const item = this.pickExtra(e.clientX, e.clientY);
+      if (item) {
+        this.startExtraDrag(item, e.clientX, e.clientY);
+        return;
+      }
+    }
+
     this.dragState = 'orbit';
+    this.updateCursor();
+  }
+
+  /** The placed item that owns a block, if the block belongs to one. */
+  private extraForBlock(block: Block): ExtraItem | null {
+    if (block.role !== 'extra') return null;
+    return this.extras.find((e) => e.uid === block.extraUid) ?? null;
+  }
+
+  /** Finds the placed object or vehicle under the pointer, if any. */
+  private pickExtra(clientX: number, clientY: number): ExtraItem | null {
+    if (!this.extras.length) return null;
+    const pick = this.pickBlock(clientX, clientY);
+    return pick ? this.extraForBlock(pick.block) : null;
+  }
+
+  private startExtraDrag(item: ExtraItem, clientX: number, clientY: number): void {
+    this.setRay(clientX, clientY);
+    const planeY = groundYAt(item.x, item.z);
+    this.dragPlane.set(UP, -planeY);
+    const hit = this.raycaster.ray.intersectPlane(this.dragPlane, this.tmpV);
+    // Keep the grabbed point under the pointer so the item does not jump.
+    this.extraDrag = {
+      item,
+      grabX: hit ? item.x - hit.x : 0,
+      grabZ: hit ? item.z - hit.z : 0,
+      planeY,
+    };
+    this.dragState = 'extra';
+    this.clearHover();
+    this.updateCursor();
+  }
+
+  private updateExtraDrag(e: PointerEvent): void {
+    const d = this.extraDrag;
+    if (!d) return;
+    this.setRay(e.clientX, e.clientY);
+    this.dragPlane.set(UP, -d.planeY);
+    const hit = this.raycaster.ray.intersectPlane(this.dragPlane, this.tmpV);
+    if (!hit) return;
+    const x = clamp(hit.x + d.grabX, EXTRA_MIN_X, EXTRA_MAX_X);
+    const z = clamp(hit.z + d.grabZ, EXTRA_MIN_Z, EXTRA_MAX_Z);
+    this.moveExtraTo(d.item, x, z);
+  }
+
+  private endExtraDrag(): void {
+    this.extraDrag = null;
+    this.dragState = 'none';
     this.updateCursor();
   }
 
@@ -2547,15 +2685,29 @@ export class Game {
         this.updateBallDrag(e);
         return;
       }
+      if (this.dragState === 'extra') {
+        this.lastPX = e.clientX;
+        this.lastPY = e.clientY;
+        this.updateExtraDrag(e);
+        return;
+      }
       if (this.dragState === 'pending-blast') {
         this.lastPX = e.clientX;
         this.lastPY = e.clientY;
         const moved = Math.hypot(e.clientX - this.downPX, e.clientY - this.downPY);
         if (moved > 7) {
-          this.dragState = 'orbit';
+          const blast = this.blastDown;
+          const extra = blast ? this.extraForBlock(blast.block) : null;
           this.blastDown = null;
-          this.clearHover();
-          this.updateCursor();
+          if (blast && extra) {
+            // A drag that starts on a placed item moves it; a plain click still plants a charge.
+            this.startExtraDrag(extra, blast.x, blast.y);
+            this.updateExtraDrag(e);
+          } else {
+            this.dragState = 'orbit';
+            this.clearHover();
+            this.updateCursor();
+          }
         }
         return;
       }
@@ -2582,6 +2734,8 @@ export class Game {
 
     if (state === 'ball') {
       this.endBallDrag(cancelled);
+    } else if (state === 'extra') {
+      this.endExtraDrag();
     } else if (state === 'pending-blast' && !cancelled && blast) {
       this.plantBomb(blast.block, blast.point);
       this.updateHoverFromEvent(e);
@@ -2598,6 +2752,7 @@ export class Game {
     this.pinchDist = 0;
     this.blastDown = null;
     if (this.dragState === 'ball') this.cancelBallDrag();
+    else if (this.dragState === 'extra') this.endExtraDrag();
     else this.dragState = 'none';
     for (const id of [primary, pinch]) {
       if (id === null) continue;

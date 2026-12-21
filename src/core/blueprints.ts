@@ -2023,6 +2023,81 @@ function rangerPickup(): Blueprint {
 }
 
 /* ------------------------------------------------------------------ */
+/* Built-in building size and density pass                             */
+/* ------------------------------------------------------------------ */
+
+// Buildings are authored on small voxel grids, so on the site pad many of
+// them read as small, thin towers. This pass makes every built-in building
+// larger and denser without editing its hand-made voxel layout:
+//  - the cell grid is copied x2 along width, depth and height where the pad,
+//    the crane and the block budget allow, so walls thicken, details grow
+//    and the block count rises;
+//  - a small unit boost then fills the room left on the pad.
+// The limits keep each building on the 27.4 x 11.4 m pad, clear of the
+// parked vehicle spots and safe under the crane jib.
+const BULK_MAX_W = 13.6;
+const BULK_MAX_D = 9.0;
+const BULK_MAX_H = 36;
+const BULK_MAX_CELLS = 3200;
+const BULK_MAX_UNIT_BOOST = 1.3;
+
+function copyCells(cells: Cell[], kx: number, ky: number, kz: number): Cell[] {
+  if (kx === 1 && ky === 1 && kz === 1) return cells;
+  const out: Cell[] = [];
+  for (const c of cells) {
+    for (let ix = 0; ix < kx; ix++) {
+      for (let iy = 0; iy < ky; iy++) {
+        for (let iz = 0; iz < kz; iz++) {
+          out.push({ x: c.x * kx + ix, y: c.y * ky + iy, z: c.z * kz + iz, mat: c.mat, color: c.color });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Enlarges and thickens one built-in building. Non-buildings pass through unchanged. */
+export function bulkUpBuilding(bp: Blueprint): Blueprint {
+  if (bp.category !== 'building' || bp.cells.length === 0) return bp;
+  const u = bp.unit;
+  const W = bp.size[0] * u;
+  const H = bp.size[1] * u;
+  const D = bp.size[2] * u;
+  const base = bp.cells.length;
+  // Never shrink a building that already reaches past a limit on its own.
+  const limW = Math.max(BULK_MAX_W, W);
+  const limD = Math.max(BULK_MAX_D, D);
+  const limH = Math.max(BULK_MAX_H, H);
+  // Try every 1x/2x copy pattern and keep the one with the biggest presence on site.
+  // Front elevation (width x height) counts most, then footprint depth. A factor
+  // discourages leaving a tower narrow or paper thin when a wider shape is possible.
+  let best = { kx: 1, ky: 1, kz: 1, boost: 1, score: -Infinity };
+  for (let kx = 1; kx <= 2; kx++) {
+    for (let ky = 1; ky <= 2; ky++) {
+      for (let kz = 1; kz <= 2; kz++) {
+        if (W * kx > limW || D * kz > limD || H * ky > limH) continue;
+        if (base * kx * ky * kz > BULK_MAX_CELLS) continue;
+        const boost = Math.min(
+          BULK_MAX_UNIT_BOOST,
+          limW / (W * kx),
+          limD / (D * kz),
+          limH / (H * ky),
+        );
+        const w = W * kx * boost;
+        const h = H * ky * boost;
+        const d = D * kz * boost;
+        const shape = Math.min(1, w / 9) * Math.min(1, d / 6);
+        const score = (w * h + 0.6 * w * d + 0.001 * base * kx * ky * kz) * shape;
+        if (score > best.score) best = { kx, ky, kz, boost, score };
+      }
+    }
+  }
+  const unit = Math.round(u * best.boost * 1000) / 1000;
+  const { cells, size } = normalizeCells(copyCells(bp.cells, best.kx, best.ky, best.kz));
+  return { ...bp, unit, cells, size };
+}
+
+/* ------------------------------------------------------------------ */
 /* Libraries                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -2042,7 +2117,7 @@ export const BUILTIN_BUILDINGS: Blueprint[] = [
   ...buildingsExtra3(),
   ...buildingsExtra4(),
   ...buildingsExtra5(),
-];
+].map(bulkUpBuilding);
 
 export const BUILTIN_OBJECTS: Blueprint[] = [
   timberCrates(),
