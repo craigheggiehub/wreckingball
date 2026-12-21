@@ -28,6 +28,7 @@ import {
   makeBlockTextures,
   updateSky,
   type CraneBuild,
+  type CranePartKey,
   type EnvironmentHandle,
 } from './visuals';
 
@@ -210,6 +211,9 @@ const CRANE_Y_MIN = 9.5;
 const CRANE_Y_MAX = 42;
 /** Clearance from the jib to the roof: the sheave and trolley hang 0.62 m below the jib. */
 const CRANE_ROOF_CLEARANCE = 1.8;
+/** Crane build stages: 0 none, 1 base, 2 verticals, 3 cockpit, 4 horizontal, 5 ball and rope. */
+const CRANE_BUILD_STAGE_FULL = 5;
+const CRANE_PART_ORDER: CranePartKey[] = ['base', 'verticals', 'cockpit', 'horizontal'];
 const CAB_FOV = 62;
 const CAB_FOV_MIN = 28;
 const CAB_FOV_MAX = 95;
@@ -305,7 +309,8 @@ export class Game {
   private matPhysicsCache: Partial<Record<MatKey, ModePhysics>> = {};
   private xray = false;
   private xrayMats: Record<MatKey, THREE.Material> | null = null;
-  private containment = { active: false, escaped: new Set<number>(), count: 0 };
+  /** escaped maps each block that left the containment area to the farthest metres it has been outside. */
+  private containment = { active: false, escaped: new Map<number, number>(), count: 0 };
   private containmentRoot: THREE.Group | null = null;
   private dummy = new THREE.Object3D();
   private tmpColor = new THREE.Color();
@@ -339,6 +344,10 @@ export class Game {
   // Crane and wrecking ball
   private crane: CraneBuild | null = null;
   private craneGroup: THREE.Group | null = null;
+  /** How many crane parts are raised: 0 to 5 (5 = complete with ball and rope). */
+  private craneBuildStage = CRANE_BUILD_STAGE_FULL;
+  /** While true, pointer input only orbits the camera: no ball drag, charges or weapons. */
+  private inputLocked = false;
   private anchorPoint = new THREE.Vector3(5, 20, 0);
   private ballAnchorBaseX = 5;
   private craneSide: 1 | -1 = 1;
@@ -708,8 +717,10 @@ export class Game {
     if (this.containmentRoot) this.containmentRoot.visible = active;
   }
 
-  getContainmentState(): { active: boolean; escaped: number } {
-    return { active: this.containment.active, escaped: this.containment.count };
+  getContainmentState(): { active: boolean; escaped: number; escapeDistance: number } {
+    let escapeDistance = 0;
+    for (const metres of this.containment.escaped.values()) escapeDistance += metres;
+    return { active: this.containment.active, escaped: this.containment.count, escapeDistance };
   }
 
   /** Count of structure blocks by blueprint material, used by the X-ray hit guide. */
@@ -771,6 +782,8 @@ export class Game {
     this.environment?.setScale(this.sizeScale);
     this.structInfo = { width: W, height: H, depth: D, top, anchorX, jibY };
     // Fresh rig for every building: crane on the left, facing the site, default pull angle.
+    this.craneBuildStage = CRANE_BUILD_STAGE_FULL;
+    this.inputLocked = false;
     this.craneSide = 1;
     this.craneOffset = { x: 0, z: 0 };
     this.swingPullAngle = SWING_ANGLE_DEFAULT;
@@ -1050,6 +1063,52 @@ export class Game {
     return this.setRopeLength(this.ballRopeLength + delta);
   }
 
+  /** Raises the crane one part at a time: 0 none, 1 base, 2 verticals, 3 cockpit, 4 horizontal, 5 ball and rope. */
+  setCraneBuildStage(stage: number): number {
+    const next = clamp(Math.round(stage), 0, CRANE_BUILD_STAGE_FULL);
+    if (next === this.craneBuildStage) return next;
+    this.craneBuildStage = next;
+    this.applyCraneBuildStage();
+    return next;
+  }
+
+  getCraneBuildStage(): number {
+    return this.craneBuildStage;
+  }
+
+  /** While locked, pointer input only orbits the camera: no ball drag, charges or weapons. */
+  setInputLocked(locked: boolean): void {
+    if (this.inputLocked === locked) return;
+    this.inputLocked = locked;
+    if (locked) {
+      this.cancelPointerInteraction();
+      this.clearHover();
+    }
+    this.updateCursor();
+  }
+
+  private applyCraneBuildStage(): void {
+    this.applyCranePartVisibility();
+    // The ball and rope hang last: remove the ball until the crew fits it.
+    if (this.craneBuildStage >= CRANE_BUILD_STAGE_FULL) {
+      if (!this.ballBody && !this.ballGroup) {
+        this.createBall(this.anchorPoint.x, this.anchorPoint.y, this.ballRopeLength);
+        this.updateBallVisuals();
+      }
+    } else if (this.ballBody || this.ballGroup) {
+      this.removeBall();
+    }
+  }
+
+  private applyCranePartVisibility(): void {
+    if (!this.crane) return;
+    CRANE_PART_ORDER.forEach((key, index) => {
+      const part = this.crane?.parts[key];
+      if (part) part.visible = this.craneBuildStage >= index + 1;
+    });
+    this.setCabMeshesVisible(this.currentView !== 'cab');
+  }
+
   /** Turns the upper crane around the mast. +1 turns left from the cab, -1 turns right. */
   rotateCrane(direction: 1 | -1): number {
     return this.setCraneYaw(this.craneYaw + direction * CRANE_YAW_STEP);
@@ -1091,14 +1150,14 @@ export class Game {
     this.craneGroup = crane.group;
     this.scene.add(crane.group);
     this.applyCraneTransform(0, 0, false);
-    this.setCabMeshesVisible(this.currentView !== 'cab');
+    this.applyCranePartVisibility();
   }
 
   /** The outer cab shell would block the first-person camera, so hide it while in the cockpit. */
   private setCabMeshesVisible(visible: boolean): void {
     if (!this.craneGroup) return;
     this.craneGroup.traverse((obj) => {
-      if (obj.name.startsWith('crane-cab')) obj.visible = visible;
+      if (obj.name.startsWith('crane-cab')) obj.visible = visible && this.craneBuildStage >= 3;
     });
   }
 
@@ -1301,7 +1360,7 @@ export class Game {
       extraItems: this.extras.map((e) => ({ id: e.bp.id, slot: e.slot })),
       mode: this.mode.id,
       xray: this.xray,
-      containment: { active: this.containment.active, escaped: this.containment.count },
+      containment: this.getContainmentState(),
       scale: { surroundings: this.sizeScale, height: this.structInfo.height, width: this.structInfo.width, top: this.structInfo.top, anchorX: this.structInfo.anchorX, jibY: this.jibY },
       weapons: { ...this.ammo },
       projectiles: this.projectiles.length,
@@ -2258,6 +2317,10 @@ export class Game {
   }
 
   private updateHoverFromEvent(e: PointerEvent): void {
+    if (this.inputLocked) {
+      this.clearHover();
+      return;
+    }
     if (this.tool !== 'blast' || this.pendingBlasts.length > 0) {
       this.clearHover();
       return;
@@ -2313,6 +2376,13 @@ export class Game {
 
     // Any non-left button always orbits or looks.
     if (e.button === 2 || e.button === 1) {
+      this.dragState = 'orbit';
+      this.updateCursor();
+      return;
+    }
+
+    // Site setup: the crane is still being built, so a press only orbits the camera.
+    if (this.inputLocked) {
       this.dragState = 'orbit';
       this.updateCursor();
       return;
@@ -2548,6 +2618,8 @@ export class Game {
 
   private applyView(view: ViewPreset, immediate: boolean): void {
     if (view === 'cab') {
+      // The cockpit only exists once the cab is fitted.
+      if (this.craneBuildStage < 3) return;
       // Cab view is driven by the crane pose every frame; keep the orbit values for leaving it.
       this.currentView = 'cab';
       this.cabLookYaw = 0;
@@ -2896,16 +2968,27 @@ export class Game {
     this.objective.collapsed = collapsed;
     if (this.containment.active) {
       let newlyEscaped = 0;
+      let movedFarther = false;
       for (const b of this.targetBlocks) {
-        if (!b.active || this.containment.escaped.has(b.id)) continue;
+        if (!b.active) continue;
         const t = b.body.translation();
-        if (t.x < CONTAINMENT.minX || t.x > CONTAINMENT.maxX || t.z < CONTAINMENT.minZ || t.z > CONTAINMENT.maxZ) {
-          this.containment.escaped.add(b.id);
+        // Horizontal distance past the containment line (0 while inside the area).
+        const outside = Math.max(CONTAINMENT.minX - t.x, t.x - CONTAINMENT.maxX, CONTAINMENT.minZ - t.z, t.z - CONTAINMENT.maxZ, 0);
+        if (outside <= 0) continue;
+        const far = this.containment.escaped.get(b.id);
+        if (far === undefined) {
+          this.containment.escaped.set(b.id, outside);
           newlyEscaped++;
+        } else if (outside > far + 0.25) {
+          // Debris that travels further from the site costs more.
+          this.containment.escaped.set(b.id, outside);
+          movedFarther = true;
         }
       }
       if (newlyEscaped > 0) {
         this.containment.count += newlyEscaped;
+        this.callbacks.onDebrisEscaped?.(this.containment.count);
+      } else if (movedFarther) {
         this.callbacks.onDebrisEscaped?.(this.containment.count);
       }
     }

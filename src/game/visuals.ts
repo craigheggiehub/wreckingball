@@ -2406,10 +2406,14 @@ function beamGeo(a: THREE.Vector3, b: THREE.Vector3, thickness: number, depth = 
   return geo;
 }
 
+export type CranePartKey = 'base' | 'verticals' | 'cockpit' | 'horizontal';
+
 export interface CraneBuild {
   group: THREE.Group;
   /** Rotating upper works: jib, cab, counter-jib and weights. Pivot sits on the mast axis. */
   slew: THREE.Group;
+  /** Separate part groups so the crew can raise the crane one piece at a time. */
+  parts: Record<CranePartKey, THREE.Group>;
   anchor: THREE.Vector3;
   jibY: number;
   jibEnd: number;
@@ -2428,9 +2432,23 @@ export function createCrane(jibY: number, anchorX: number): CraneBuild {
   slew.add(inner);
   group.add(slew);
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-  const yellowGeos: THREE.BufferGeometry[] = [];
-  const darkGeos: THREE.BufferGeometry[] = [];
+  const mastYellow: THREE.BufferGeometry[] = [];
+  const jibYellow: THREE.BufferGeometry[] = [];
   const tieGeos: THREE.BufferGeometry[] = [];
+  const partGroup = (parent: THREE.Group, key: CranePartKey): THREE.Group => {
+    const g = new THREE.Group();
+    g.name = `crane-part-${key}`;
+    g.userData.cranePart = key;
+    parent.add(g);
+    return g;
+  };
+  // Separate part groups so the crew can raise the crane one piece at a time.
+  const parts: Record<CranePartKey, THREE.Group> = {
+    base: partGroup(group, 'base'),
+    verticals: partGroup(inner, 'verticals'),
+    cockpit: partGroup(inner, 'cockpit'),
+    horizontal: partGroup(inner, 'horizontal'),
+  };
   const tx = TOWER_X;
   const baseY = PAD_TOP;
 
@@ -2444,7 +2462,7 @@ export function createCrane(jibY: number, anchorX: number): CraneBuild {
     [tx - hw, hw],
   ];
   for (const [cx, cz] of corners) {
-    yellowGeos.push(beamGeo(V(cx, towerBot, cz), V(cx, jibY, cz), 0.095));
+    mastYellow.push(beamGeo(V(cx, towerBot, cz), V(cx, jibY, cz), 0.095));
   }
   const segH = 1.32;
   let lvl = 0;
@@ -2453,11 +2471,11 @@ export function createCrane(jibY: number, anchorX: number): CraneBuild {
     for (let i = 0; i < 4; i++) {
       const a = corners[i];
       const b = corners[(i + 1) % 4];
-      yellowGeos.push(beamGeo(V(a[0], y, a[1]), V(b[0], y, b[1]), 0.05));
+      mastYellow.push(beamGeo(V(a[0], y, a[1]), V(b[0], y, b[1]), 0.05));
       if (lvl % 2 === 0) {
-        yellowGeos.push(beamGeo(V(a[0], y, a[1]), V(b[0], y1, b[1]), 0.048));
+        mastYellow.push(beamGeo(V(a[0], y, a[1]), V(b[0], y1, b[1]), 0.048));
       } else {
-        yellowGeos.push(beamGeo(V(b[0], y, b[1]), V(a[0], y1, a[1]), 0.048));
+        mastYellow.push(beamGeo(V(b[0], y, b[1]), V(a[0], y1, a[1]), 0.048));
       }
     }
   }
@@ -2465,7 +2483,7 @@ export function createCrane(jibY: number, anchorX: number): CraneBuild {
   for (let i = 0; i < 4; i++) {
     const a = corners[i];
     const b = corners[(i + 1) % 4];
-    yellowGeos.push(beamGeo(V(a[0], jibY, a[1]), V(b[0], jibY, b[1]), 0.07));
+    mastYellow.push(beamGeo(V(a[0], jibY, a[1]), V(b[0], jibY, b[1]), 0.07));
   }
 
   /* Jib: triangular lattice from the tower to just past the ball anchor */
@@ -2480,35 +2498,35 @@ export function createCrane(jibY: number, anchorX: number): CraneBuild {
     const x0 = jibStart + i * stepX;
     const x1 = x0 + stepX;
     for (const z of [-bz, bz]) {
-      yellowGeos.push(beamGeo(V(x0, jibY, z), V(x1, jibY, z), 0.075));
-      yellowGeos.push(beamGeo(V(x0, jibY, z), V(x1, jibY + topH, 0), 0.05));
-      yellowGeos.push(beamGeo(V(x1, jibY, z), V(x0, jibY + topH, 0), 0.05));
+      jibYellow.push(beamGeo(V(x0, jibY, z), V(x1, jibY, z), 0.075));
+      jibYellow.push(beamGeo(V(x0, jibY, z), V(x1, jibY + topH, 0), 0.05));
+      jibYellow.push(beamGeo(V(x1, jibY, z), V(x0, jibY + topH, 0), 0.05));
     }
-    yellowGeos.push(beamGeo(V(x0, jibY + topH, 0), V(x1, jibY + topH, 0), 0.075));
-    yellowGeos.push(beamGeo(V(x1, jibY, -bz), V(x1, jibY, bz), 0.05));
+    jibYellow.push(beamGeo(V(x0, jibY + topH, 0), V(x1, jibY + topH, 0), 0.075));
+    jibYellow.push(beamGeo(V(x1, jibY, -bz), V(x1, jibY, bz), 0.05));
   }
   // Jib end frame and cap.
-  yellowGeos.push(beamGeo(V(jibEnd, jibY, -bz), V(jibEnd, jibY + topH, 0), 0.065));
-  yellowGeos.push(beamGeo(V(jibEnd, jibY, bz), V(jibEnd, jibY + topH, 0), 0.065));
-  yellowGeos.push(beamGeo(V(jibEnd, jibY, -bz), V(jibEnd, jibY, bz), 0.065));
+  jibYellow.push(beamGeo(V(jibEnd, jibY, -bz), V(jibEnd, jibY + topH, 0), 0.065));
+  jibYellow.push(beamGeo(V(jibEnd, jibY, bz), V(jibEnd, jibY + topH, 0), 0.065));
+  jibYellow.push(beamGeo(V(jibEnd, jibY, -bz), V(jibEnd, jibY, bz), 0.065));
 
   /* Counter-jib */
   const cjEnd = tx - 4.35;
   for (const z of [-bz, bz]) {
-    yellowGeos.push(beamGeo(V(tx - 0.65, jibY, z), V(cjEnd, jibY, z), 0.085));
-    yellowGeos.push(beamGeo(V(tx - 0.65, jibY + 0.42, z), V(cjEnd, jibY + 0.08, z), 0.06));
+    jibYellow.push(beamGeo(V(tx - 0.65, jibY, z), V(cjEnd, jibY, z), 0.085));
+    jibYellow.push(beamGeo(V(tx - 0.65, jibY + 0.42, z), V(cjEnd, jibY + 0.08, z), 0.06));
   }
   for (let x = tx - 0.8; x > cjEnd; x -= 0.9) {
-    yellowGeos.push(beamGeo(V(x, jibY, -bz), V(x, jibY, bz), 0.05));
+    jibYellow.push(beamGeo(V(x, jibY, -bz), V(x, jibY, bz), 0.05));
   }
-  yellowGeos.push(beamGeo(V(cjEnd, jibY, -bz), V(cjEnd, jibY, bz), 0.065));
+  jibYellow.push(beamGeo(V(cjEnd, jibY, -bz), V(cjEnd, jibY, bz), 0.065));
 
   /* A-frame and tie bars */
   const apex = V(tx, jibY + 3.05, 0);
-  yellowGeos.push(beamGeo(V(tx - 0.55, jibY + 0.95, -bz), apex, 0.095));
-  yellowGeos.push(beamGeo(V(tx + 0.55, jibY + 0.95, bz), apex, 0.095));
-  yellowGeos.push(beamGeo(V(tx - 0.55, jibY + 0.95, bz), apex, 0.075));
-  yellowGeos.push(beamGeo(V(tx + 0.55, jibY + 0.95, -bz), apex, 0.075));
+  mastYellow.push(beamGeo(V(tx - 0.55, jibY + 0.95, -bz), apex, 0.095));
+  mastYellow.push(beamGeo(V(tx + 0.55, jibY + 0.95, bz), apex, 0.095));
+  mastYellow.push(beamGeo(V(tx - 0.55, jibY + 0.95, bz), apex, 0.075));
+  mastYellow.push(beamGeo(V(tx + 0.55, jibY + 0.95, -bz), apex, 0.075));
   const jibTie = V(jibEnd - 0.45, jibY + topH, 0);
   const jibMidTie = V((jibStart + jibEnd) * 0.5, jibY + topH, 0);
   tieGeos.push(beamGeo(apex, jibTie, 0.036));
@@ -2527,7 +2545,7 @@ export function createCrane(jibY: number, anchorX: number): CraneBuild {
   const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x3d6b80, roughness: 0.06, metalness: 0.08, clearcoat: 1, envMapIntensity: 1.3, transparent: true, opacity: 0.26, depthWrite: false });
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff5a36, toneMapped: false });
 
-  const merged = (geos: THREE.BufferGeometry[], mat: THREE.Material, name: string): void => {
+  const merged = (geos: THREE.BufferGeometry[], mat: THREE.Material, name: string, parent: THREE.Group): void => {
     if (!geos.length) return;
     const g = mergeGeometries(geos, false);
     for (const geo of geos) geo.dispose();
@@ -2536,68 +2554,67 @@ export function createCrane(jibY: number, anchorX: number): CraneBuild {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.name = name;
-    inner.add(mesh);
+    parent.add(mesh);
   };
-  merged(yellowGeos, yellowMat, 'crane-yellow');
-  merged(darkGeos, darkMat, 'crane-dark');
-  merged(tieGeos, tieMat, 'crane-ties');
+  merged(mastYellow, yellowMat, 'crane-yellow', parts.verticals);
+  merged(jibYellow, yellowMat, 'crane-yellow', parts.horizontal);
+  merged(tieGeos, tieMat, 'crane-ties', parts.horizontal);
 
-  const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, name: string): THREE.Mesh => {
+  const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, name: string, parent: THREE.Group = inner): THREE.Mesh => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     mesh.position.set(x, y, z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.name = name;
-    inner.add(mesh);
+    parent.add(mesh);
     return mesh;
   };
 
   // Concrete foundation (stays fixed on the pad while the upper crane slews).
-  const foundation = addBox(2.9, 0.5, 2.9, tx, baseY + 0.25, 0, concreteMat, 'crane-base');
-  group.add(foundation);
-  addBox(2.2, 0.2, 2.2, tx, towerBot - 0.1, 0, darkMat, 'crane-slew');
-  addBox(1.7, 0.34, 1.7, tx, jibY + 0.17, 0, darkMat, 'crane-head');
-  addBox(1.42, 1.62, 1.22, tx + 1.3, jibY - 1.6, 0.78, yellowMat, 'crane-cab');
-  addBox(1.5, 0.1, 1.3, tx + 1.3, jibY - 0.77, 0.78, darkMat, 'crane-cab-roof');
-  addBox(0.96, 0.68, 0.05, tx + 1.3, jibY - 1.56, 1.41, glassMat, 'crane-cab-glass');
+  addBox(2.9, 0.5, 2.9, tx, baseY + 0.25, 0, concreteMat, 'crane-base', parts.base);
+  addBox(2.2, 0.2, 2.2, tx, towerBot - 0.1, 0, darkMat, 'crane-slew-base', parts.base);
+  addBox(1.7, 0.34, 1.7, tx, jibY + 0.17, 0, darkMat, 'crane-head', parts.verticals);
+  addBox(1.42, 1.62, 1.22, tx + 1.3, jibY - 1.6, 0.78, yellowMat, 'crane-cab', parts.cockpit);
+  addBox(1.5, 0.1, 1.3, tx + 1.3, jibY - 0.77, 0.78, darkMat, 'crane-cab-roof', parts.cockpit);
+  addBox(0.96, 0.68, 0.05, tx + 1.3, jibY - 1.56, 1.41, glassMat, 'crane-cab-glass', parts.cockpit);
   // Side cab glazing and frames.
   for (const side of [-1, 1]) {
     const xSide = tx + 1.3 + side * 0.71;
-    addBox(0.04, 0.78, 0.94, xSide, jibY - 1.56, 0.78, darkMat, `crane-cab-side-frame-${side}`);
-    addBox(0.025, 0.66, 0.8, xSide + side * 0.02, jibY - 1.56, 0.78, glassMat, `crane-cab-side-glass-${side}`);
+    addBox(0.04, 0.78, 0.94, xSide, jibY - 1.56, 0.78, darkMat, `crane-cab-side-frame-${side}`, parts.cockpit);
+    addBox(0.025, 0.66, 0.8, xSide + side * 0.02, jibY - 1.56, 0.78, glassMat, `crane-cab-side-glass-${side}`, parts.cockpit);
   }
   // Trolley and sheave.
-  addBox(1.05, 0.24, 0.98, anchorX, jibY - 0.07, 0, darkMat, 'crane-trolley');
+  addBox(1.05, 0.24, 0.98, anchorX, jibY - 0.07, 0, darkMat, 'crane-trolley', parts.horizontal);
   const sheave = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.15, 20), darkMat);
   sheave.rotation.x = Math.PI / 2;
   sheave.position.set(anchorX, jibY - 0.34, 0);
   sheave.castShadow = true;
-  inner.add(sheave);
+  parts.horizontal.add(sheave);
   // Counter-jib deck and weights.
-  addBox(3.55, 0.12, 1.02, tx - 2.5, jibY + 0.06, 0, darkMat, 'crane-deck');
+  addBox(3.55, 0.12, 1.02, tx - 2.5, jibY + 0.06, 0, darkMat, 'crane-deck', parts.horizontal);
   for (let i = 0; i < 3; i++) {
-    addBox(1.78, 0.5, 1.3, tx - 3.1, jibY + 0.38 + i * 0.55, 0, weightMat, `crane-weight-${i}`);
+    addBox(1.78, 0.5, 1.3, tx - 3.1, jibY + 0.38 + i * 0.55, 0, weightMat, `crane-weight-${i}`, parts.horizontal);
   }
-  addBox(1.8, 0.1, 1.32, tx - 3.1, jibY + 0.655, 0, yellowMat, 'crane-weight-band');
+  addBox(1.8, 0.1, 1.32, tx - 3.1, jibY + 0.655, 0, yellowMat, 'crane-weight-band', parts.horizontal);
   for (const side of [-1, 1]) {
-    addBox(0.18, 0.14, 0.2, tx - 3.1 + side * 0.5, jibY + 1.8, 0, darkMat, `crane-weight-eye-${side}`);
+    addBox(0.18, 0.14, 0.2, tx - 3.1 + side * 0.5, jibY + 1.8, 0, darkMat, `crane-weight-eye-${side}`, parts.horizontal);
   }
-  // Warning beacons.
+  // Warning beacons: one on the mast apex, one at the jib tip.
   const beacons: THREE.Mesh[] = [];
   const beaconGeo = new THREE.SphereGeometry(0.1, 10, 8);
   [
-    [tx, jibY + 3.12],
-    [jibEnd, jibY + topH + 0.15],
-  ].forEach(([bx, by], i) => {
+    [tx, jibY + 3.12, parts.verticals],
+    [jibEnd, jibY + topH + 0.15, parts.horizontal],
+  ].forEach(([bx, by, parent], i) => {
     const b = new THREE.Mesh(beaconGeo, beaconMat);
-    b.position.set(bx, by, 0);
+    b.position.set(bx as number, by as number, 0);
     b.name = `crane-beacon-${i}`;
-    inner.add(b);
+    (parent as THREE.Group).add(b);
     beacons.push(b);
   });
 
   const anchor = new THREE.Vector3(anchorX, jibY - 0.58, 0);
-  return { group, slew, anchor, jibY, jibEnd, beacons };
+  return { group, slew, parts, anchor, jibY, jibEnd, beacons };
 }
 
 export function disposeObject(root: THREE.Object3D): void {

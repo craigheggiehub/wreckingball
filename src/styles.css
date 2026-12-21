@@ -2768,6 +2768,24 @@ body.hud-dragging {
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
+/* Press-and-hold rope buttons: holding raises or lowers the ball smoothly. */
+
+.rig-step button,
+.cab-tune button {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.rig-step button.is-holding:not(:disabled),
+.cab-tune button.is-holding:not(:disabled) {
+  border-color: rgba(255, 179, 71, 0.6);
+  background: linear-gradient(180deg, rgba(255, 190, 92, 0.3), rgba(243, 151, 46, 0.14));
+  color: #ffe0ae;
+  transform: scale(0.96);
+}
+
 @media (min-width: 861px) {
   .has-rig .hint-bar {
     left: calc(50% - 145px);
@@ -6145,6 +6163,288 @@ ul.phase-checks li::before {
   }
 }
 
+/* Site setup: build the crane part by part before demolition starts. */
+
+.crane-build {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(760px, calc(100% - 28px));
+  padding: 14px 16px 15px;
+  border: 1px solid rgba(255, 179, 71, 0.36);
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(19, 27, 36, 0.96), rgba(10, 15, 21, 0.95));
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
+  color: #dbe5ef;
+  pointer-events: auto;
+  transform: translateX(-50%);
+  animation: crane-build-in 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes crane-build-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.crane-build.is-hidden {
+  display: none;
+}
+
+#app.is-crane-build .objective,
+#app.is-crane-build .tool-dock,
+#app.is-crane-build .hint-bar,
+#app.is-crane-build .rig-panel {
+  display: none !important;
+}
+
+.crane-build-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.crane-build-head .eyebrow {
+  color: #ffd08c;
+  font-size: 9px;
+  letter-spacing: 0.15em;
+}
+
+.crane-build-head b {
+  color: #9fb2c4;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.crane-build h2 {
+  margin: 0;
+  color: #fbf5ea;
+  font-family: var(--display);
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+}
+
+.crane-build > p {
+  margin: 0;
+  color: #a9bacb;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.crane-build-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.crane-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 7px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #c7d4e1;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s, transform 0.1s;
+}
+
+.crane-step-no {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #9fb2c4;
+  font-size: 10.5px;
+  font-weight: 750;
+}
+
+.crane-step-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.crane-step-txt b {
+  color: #e9eef4;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.crane-step-txt small {
+  color: #8fa3b6;
+  font-size: 9px;
+  font-weight: 550;
+  line-height: 1.25;
+}
+
+.crane-step.is-done {
+  border-color: rgba(88, 199, 175, 0.3);
+  background: rgba(88, 199, 175, 0.09);
+  cursor: default;
+}
+
+.crane-step.is-done .crane-step-no {
+  background: rgba(88, 199, 175, 0.22);
+  color: #9ae6d5;
+}
+
+.crane-step.is-next {
+  border-color: rgba(255, 179, 71, 0.6);
+  background: linear-gradient(180deg, rgba(255, 190, 92, 0.24), rgba(243, 151, 46, 0.1));
+  color: #ffe0ae;
+  box-shadow: 0 0 0 1px rgba(255, 179, 71, 0.18), 0 8px 22px rgba(0, 0, 0, 0.28);
+  animation: crane-step-pulse 1.6s ease-in-out infinite;
+}
+
+.crane-step.is-next .crane-step-no {
+  background: #ffb347;
+  color: #1b1305;
+}
+
+.crane-step.is-next .crane-step-txt b {
+  color: #ffe6bd;
+}
+
+.crane-step.is-next:hover {
+  background: linear-gradient(180deg, rgba(255, 190, 92, 0.34), rgba(243, 151, 46, 0.16));
+  transform: translateY(-1px);
+}
+
+.crane-step.is-next:active {
+  transform: scale(0.98);
+}
+
+.crane-step.is-locked {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.crane-step:focus-visible {
+  outline: 2px solid #ffb347;
+  outline-offset: 2px;
+}
+
+@keyframes crane-step-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(255, 179, 71, 0.18), 0 8px 22px rgba(0, 0, 0, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(255, 179, 71, 0.24), 0 8px 22px rgba(0, 0, 0, 0.28);
+  }
+}
+
+.crane-build #craneStart {
+  width: 100%;
+  height: 42px;
+  justify-content: center;
+}
+
+@media (max-width: 760px) {
+  .crane-build {
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    width: calc(100% - 20px);
+    padding: 12px 12px 13px;
+    border-radius: 18px;
+  }
+
+  .crane-build h2 {
+    font-size: 23px;
+  }
+
+  .crane-build > p {
+    font-size: 10.5px;
+  }
+
+  .crane-build-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .crane-step {
+    min-height: 42px;
+    padding: 6px 8px;
+  }
+
+  .crane-step[data-crane-part="ball"] {
+    grid-column: 1 / -1;
+  }
+
+  .crane-step-txt small {
+    display: none;
+  }
+
+  .crane-step-txt b {
+    font-size: 10.5px;
+  }
+}
+
+@media (max-height: 520px) {
+  .crane-build {
+    bottom: 8px;
+    gap: 6px;
+    padding: 9px 11px 10px;
+  }
+
+  .crane-build h2 {
+    font-size: 20px;
+  }
+
+  .crane-build > p {
+    display: none;
+  }
+
+  .crane-build-steps {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .crane-step {
+    min-height: 38px;
+    padding: 5px 7px;
+  }
+
+  .crane-step[data-crane-part="ball"] {
+    grid-column: auto;
+  }
+
+  .crane-build #craneStart {
+    height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crane-build,
+  .crane-step.is-next {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .phase-card,
   .phase-scene *,
@@ -6804,6 +7104,7 @@ body.is-home .tool-dock,
 body.is-home .mission-pill,
 body.is-home .celebration,
 body.is-home .settlement,
+body.is-home .crane-build,
 body.is-home .phase-overlay,
 body.is-home .drawer-scrim,
 body.is-home .modal {

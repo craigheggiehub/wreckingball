@@ -153,6 +153,8 @@ interface ContractSettlement {
   elapsed: number;
   pct: number;
   escaped: number;
+  /** Sum of the farthest metres each escaped block has been outside the containment area. */
+  escapeDistance: number;
   quote: ContractQuote;
   flag: 'complete' | 'early' | 'late';
   fundsAfter: number;
@@ -739,6 +741,8 @@ let contractPausedAt: number | null = null;
 let phaseOpen = false;
 let phaseKind: JobPhase | null = null;
 let phaseOpener: HTMLElement | null = null;
+/* Site setup: the crane build panel shown until the crew has fitted every part. */
+let craneBuildOpen = false;
 /* HQ jobs map: selected region and number of jobs shown for that region. */
 const HUB_PAGE = 6;
 let hubRegion: RegionId = 'county';
@@ -1189,8 +1193,8 @@ root.innerHTML = /* html */ `
       <div class="cab-tune" role="group" aria-label="Cockpit look and hoist controls">
         <span class="cab-tune-hint">Drag to look · Scroll or pinch to zoom</span>
         <div class="cab-tune-group">
-          <button type="button" data-cab-action="rope-up" title="Shorten the rope and raise the ball">Rope −</button>
-          <button type="button" data-cab-action="rope-down" title="Lengthen the rope and lower the ball">Rope +</button>
+          <button type="button" data-cab-action="rope-up" title="Press and hold to raise the ball">Rope −</button>
+          <button type="button" data-cab-action="rope-down" title="Press and hold to lower the ball">Rope +</button>
         </div>
         <div class="cab-tune-group">
           <button type="button" data-cab-action="center" title="Reset look and zoom">Center</button>
@@ -1227,9 +1231,9 @@ root.innerHTML = /* html */ `
       <div class="rig-row">
         <span class="rig-label">Rope</span>
         <div class="rig-step">
-          <button type="button" data-rig="rope-" aria-label="Shorten rope" title="Shorten rope: lifts the ball for a higher hit">−</button>
+          <button type="button" data-rig="rope-" aria-label="Press and hold to raise the ball" title="Press and hold: shortens the rope and raises the ball">−</button>
           <b id="rigRope">10.0 m</b>
-          <button type="button" data-rig="rope+" aria-label="Lengthen rope" title="Lengthen rope: drops the ball lower">+</button>
+          <button type="button" data-rig="rope+" aria-label="Press and hold to lower the ball" title="Press and hold: lengthens the rope and lowers the ball">+</button>
         </div>
       </div>
       <div class="rig-row">
@@ -1363,6 +1367,17 @@ root.innerHTML = /* html */ `
       </div>
     </div>
 
+    <section class="crane-build is-hidden" id="craneBuild" aria-labelledby="craneBuildTitle">
+      <div class="crane-build-head">
+        <span class="eyebrow">SITE SETUP · CRANE BUILD</span>
+        <b id="craneBuildStepLabel">Step 1 of 5</b>
+      </div>
+      <h2 id="craneBuildTitle">Build the crane.</h2>
+      <p id="craneBuildNote">Click each part in order to raise it.</p>
+      <div class="crane-build-steps" id="craneBuildSteps" role="group" aria-label="Crane parts in build order"></div>
+      <button class="primary-btn compact" id="craneStart" type="button" disabled>Start demolition</button>
+    </section>
+
     <div class="confetti-host" id="confettiHost" aria-hidden="true"></div>
     <div class="toast-stack" id="toastStack" aria-live="polite"></div>
     <div class="drawer-scrim" id="drawerScrim"></div>
@@ -1495,6 +1510,7 @@ interface ContractFinishPending {
   percent: number;
   elapsed: number;
   escaped: number;
+  escapeDistance: number;
   swingsLeft: number;
 }
 let contractFinishPending: ContractFinishPending | null = null;
@@ -2577,6 +2593,7 @@ function openHome(): void {
   if (settlementOpen) closeSettlement();
   if (!el('#celebration').classList.contains('is-hidden') || celebratePending) hideCelebration();
   if (contractFinishPending) hideMissionPill();
+  stopRopeHold();
   closeDrawer();
   homeOpen = true;
   pauseContractClock();
@@ -3101,12 +3118,13 @@ const CURRENCIES: Record<string, CurrencyDef> = {
   TWD: { code: 'TWD', symbol: 'NT$', rate: 41 },
   KHR: { code: 'KHR', symbol: 'KHR', rate: 5200, step: 1000, space: true },
   AED: { code: 'AED', symbol: 'AED', rate: 4.66, space: true },
-  JOD: { code: 'JOD', symbol: 'JD', rate: 0.9 },
-  EGP: { code: 'EGP', symbol: 'E£', rate: 62, step: 10 },
+  // Symbols that look like another currency (E£, JD, kr, S/) use their ISO code instead so the money is clear.
+  JOD: { code: 'JOD', symbol: 'JOD', rate: 0.9, space: true },
+  EGP: { code: 'EGP', symbol: 'EGP', rate: 62, step: 10, space: true },
   TRY: { code: 'TRY', symbol: '₺', rate: 44 },
-  ISK: { code: 'ISK', symbol: 'kr', rate: 175, step: 100, space: true },
+  ISK: { code: 'ISK', symbol: 'ISK', rate: 175, step: 100, space: true },
   BRL: { code: 'BRL', symbol: 'R$', rate: 6.4 },
-  PEN: { code: 'PEN', symbol: 'S/', rate: 4.8, space: true },
+  PEN: { code: 'PEN', symbol: 'PEN', rate: 4.8, space: true },
 };
 
 const CURRENCY_BY_COUNTRY: Record<string, string> = {
@@ -3202,7 +3220,11 @@ function contractElapsedSec(): number {
   return Math.max(0, (performance.now() - activeContract.startMs) / 1000 + contractClockOffset);
 }
 
-function contractQuote(def: ContractDef, pct: number, elapsed: number, escaped: number): ContractQuote {
+/** Debris fines: each block outside the line costs double the base fine, plus the base fine for every metre past it. */
+const DEBRIS_FINE_BLOCK_MULT = 2;
+const DEBRIS_FINE_METRE_MULT = 1;
+
+function contractQuote(def: ContractDef, pct: number, elapsed: number, escaped: number, escapeDistance = 0): ContractQuote {
   const m = Math.max(0, Math.min(1, pct));
   const owned = new Set(company.upgrades);
   const gross = Math.round(def.payout * m);
@@ -3210,7 +3232,8 @@ function contractQuote(def: ContractDef, pct: number, elapsed: number, escaped: 
   const reached = m * 100 + 1e-6 >= def.targetPct;
   const bonus = reached && lateSec <= 0 ? Math.round(def.payout * def.completionBonus) : 0;
   const crew = Math.round(def.crewRate * elapsed * (owned.has('crew') ? 0.7 : 1));
-  const fines = Math.round(def.debrisFine * escaped * (owned.has('netting') ? 0.5 : 1));
+  const fineUnits = escaped * DEBRIS_FINE_BLOCK_MULT + Math.max(0, escapeDistance) * DEBRIS_FINE_METRE_MULT;
+  const fines = Math.round(def.debrisFine * fineUnits * (owned.has('netting') ? 0.5 : 1));
   const lateFee = Math.round(def.lateFee * lateSec * (owned.has('foreman') ? 0.5 : 1));
   const travel = def.travelCost;
   const setup = def.setupCost;
@@ -3233,8 +3256,11 @@ function updateContractUi(): void {
   const elapsed = contractElapsedSec();
   // Grace swings after the target hit do not change the locked settlement figures.
   const pct = clamp01(contractFinishPending ? contractFinishPending.percent : lastStats?.percent ?? 0);
-  const escaped = contractFinishPending ? contractFinishPending.escaped : game?.getContainmentState().escaped ?? 0;
-  const q = contractQuote(c, pct, elapsed, escaped);
+  const containment = contractFinishPending
+    ? { escaped: contractFinishPending.escaped, escapeDistance: contractFinishPending.escapeDistance }
+    : game?.getContainmentState() ?? { escaped: 0, escapeDistance: 0 };
+  const escaped = containment.escaped;
+  const q = contractQuote(c, pct, elapsed, escaped, containment.escapeDistance);
   const timeLeft = c.deadlineSec - elapsed;
   const overdue = timeLeft < 0;
   const clockText = formatClock(Math.abs(timeLeft));
@@ -3692,7 +3718,7 @@ function renderCompanyPanel(): void {
           <span><i>Late fee</i><b id="cLate">£0</b></span>
           <span class="net"><i>Net if settled now</i><b id="cNet">£0</b></span>
         </div>
-        <p class="contract-note">${phase === 'demolish' ? 'Debris stays inside the amber boundary. Late handover and stray blocks cut the payout.' : phase === 'travel' ? 'The crew is on the way. Travel and setup fees are already paid.' : 'The site is being set up. Demolition starts when the crew is ready.'}</p>
+        <p class="contract-note">${phase === 'demolish' ? 'Debris stays inside the amber boundary. Late handover and stray blocks cut the payout.' : phase === 'travel' ? 'The crew is on the way. Travel and setup fees are already paid.' : 'Build the crane to start the demolition. The clock has not started yet.'}</p>
         <div class="contract-actions">
           <button class="primary-btn compact" type="button" data-contract="finish" ${phase !== 'demolish' ? 'disabled' : ''}>Finish &amp; settle</button>
           <button class="ghost-btn light" type="button" data-contract="cancel">Cancel job</button>
@@ -3871,32 +3897,135 @@ function hidePhaseOverlay(restoreFocus = true): void {
   }
 }
 
+/* Crane build during site setup: each part must be fitted in order before demolition starts. */
+
+const CRANE_BUILD_STEPS: Array<{ key: string; label: string; note: string }> = [
+  { key: 'base', label: 'Base', note: 'Outriggers and slew ring' },
+  { key: 'verticals', label: 'Verticals', note: 'Mast and A-frame' },
+  { key: 'cockpit', label: 'Cockpit', note: 'Cab, glass and controls' },
+  { key: 'horizontal', label: 'Horizontal', note: 'Jib, counter-jib and weights' },
+  { key: 'ball', label: 'Wrecking ball & rope', note: 'Hang the ball from the sheave' },
+];
+const CRANE_BUILD_DONE = CRANE_BUILD_STEPS.length;
+
+function renderCraneBuild(): void {
+  const host = document.getElementById('craneBuildSteps');
+  if (!host || !game) return;
+  const stage = game.getCraneBuildStage();
+  const done = stage >= CRANE_BUILD_DONE;
+  host.innerHTML = CRANE_BUILD_STEPS.map((s, i) => {
+    const state = stage > i ? 'done' : stage === i ? 'next' : 'locked';
+    const mark = state === 'done' ? '✓' : String(i + 1);
+    return `<button type="button" class="crane-step is-${state}" data-crane-part="${s.key}" ${state === 'next' ? '' : 'disabled'}>
+        <span class="crane-step-no" aria-hidden="true">${mark}</span>
+        <span class="crane-step-txt"><b>${escapeHtml(s.label)}</b><small>${escapeHtml(s.note)}</small></span>
+      </button>`;
+  }).join('');
+  const label = document.getElementById('craneBuildStepLabel');
+  if (label) label.textContent = done ? 'Crane ready' : `Step ${stage + 1} of ${CRANE_BUILD_DONE}`;
+  const title = document.getElementById('craneBuildTitle');
+  if (title) title.textContent = done ? 'Crane ready.' : 'Build the crane.';
+  const note = document.getElementById('craneBuildNote');
+  if (note) {
+    note.textContent = done
+      ? 'The crane is rigged and the ball is hung. Start the demolition when you are ready.'
+      : `Click ${CRANE_BUILD_STEPS[stage].label} to fit it. Parts must go up in order.`;
+  }
+  const start = document.getElementById('craneStart') as HTMLButtonElement | null;
+  if (start) {
+    start.disabled = !done;
+    start.textContent = done ? 'Start demolition' : `Next: ${CRANE_BUILD_STEPS[stage].label}`;
+  }
+}
+
+function focusCraneBuildNext(): void {
+  const next = root?.querySelector<HTMLButtonElement>('#craneBuildSteps .crane-step.is-next') ?? document.getElementById('craneStart');
+  next?.focus({ preventScroll: true });
+}
+
+function showCraneBuild(): void {
+  craneBuildOpen = true;
+  setRigOpen(false, true);
+  root?.classList.add('is-crane-build');
+  document.getElementById('craneBuild')?.classList.remove('is-hidden');
+  renderCraneBuild();
+  focusCraneBuildNext();
+}
+
+function hideCraneBuild(): void {
+  craneBuildOpen = false;
+  stopRopeHold();
+  root?.classList.remove('is-crane-build');
+  document.getElementById('craneBuild')?.classList.add('is-hidden');
+}
+
+function onCraneBuildClick(e: MouseEvent): void {
+  if (!game || !craneBuildOpen || !activeContract || activeContract.phase !== 'setup') return;
+  const target = e.target instanceof Element ? e.target : null;
+  if (!target) return;
+  const partBtn = target.closest<HTMLButtonElement>('#craneBuild [data-crane-part]');
+  if (partBtn) {
+    const index = CRANE_BUILD_STEPS.findIndex((s) => s.key === partBtn.dataset.cranePart);
+    if (index < 0 || index !== game.getCraneBuildStage()) return;
+    audio?.unlock();
+    audio?.click();
+    game.setCraneBuildStage(index + 1);
+    renderCraneBuild();
+    refreshRigUi();
+    focusCraneBuildNext();
+    if (index + 1 >= CRANE_BUILD_DONE) {
+      audio?.build();
+      showToast('Crane rigged and ball hung. Start the demolition when you are ready.', 'success');
+    }
+    return;
+  }
+  if (target.closest('#craneStart')) {
+    if (game.getCraneBuildStage() < CRANE_BUILD_DONE) return;
+    audio?.unlock();
+    audio?.click();
+    beginDemolition();
+  }
+}
+
+/** Leaves site setup once the crane is complete and starts the contract clock. */
+function beginDemolition(): boolean {
+  const a = activeContract;
+  if (!a || a.phase !== 'setup' || !game || game.getCraneBuildStage() < CRANE_BUILD_DONE) return false;
+  a.phase = 'demolish';
+  a.startMs = performance.now();
+  contractFrozenSec = null;
+  contractPausedAt = null;
+  contractClockOffset = 0;
+  game.setInputLocked(false);
+  hideCraneBuild();
+  hidePhaseOverlay(true);
+  renderCompanyPanel();
+  if (lastStats) updateHud(lastStats);
+  updateContractUi();
+  showToast(`Demolition started at ${a.def.siteName}. Topple ${a.def.targetPct}% before the clock runs out.`, 'success');
+  audio?.build();
+  return true;
+}
+
 /** Moves the job forward: arrive on site, start demolition, or finish teardown. */
 function advancePhase(): boolean {
   if (pendingSettlement) return completeTeardown();
   if (!activeContract) return false;
   const a = activeContract;
   if (a.phase === 'travel') {
+    // Arrive on site with an empty pad: the crew must build the crane before demolition starts.
     a.phase = 'setup';
-    showPhaseOverlay('setup');
-    renderCompanyPanel();
-    audio?.build();
-    return true;
-  }
-  if (a.phase === 'setup') {
-    a.phase = 'demolish';
-    a.startMs = performance.now();
-    contractFrozenSec = null;
-    contractPausedAt = null;
-    contractClockOffset = 0;
-    hidePhaseOverlay(true);
+    hidePhaseOverlay(false);
+    game?.setInputLocked(true);
+    game?.setCraneBuildStage(0);
+    showCraneBuild();
     renderCompanyPanel();
     if (lastStats) updateHud(lastStats);
-    updateContractUi();
-    showToast(`Demolition started at ${a.def.siteName}. Topple ${a.def.targetPct}% before the clock runs out.`, 'success');
     audio?.build();
+    showToast(`Crews on site at ${a.def.siteName}. Build the crane to start the demolition.`, 'info');
     return true;
   }
+  if (a.phase === 'setup') return beginDemolition();
   return false;
 }
 
@@ -3949,6 +4078,9 @@ function startContract(id: string): boolean {
     contractClockOffset = 0;
     lastDebrisBucket = 0;
     game.setContractContainment(true);
+    // The pad starts empty: the crew builds the crane after the drive.
+    game.setInputLocked(true);
+    game.setCraneBuildStage(0);
     renderCompanyPanel();
     if (lastStats) updateHud(lastStats);
     updateContractUi();
@@ -3979,8 +4111,12 @@ function finishContract(reason: 'target' | 'manual'): ContractSettlement | null 
   if (grace) clearPendingContractFinish();
   const elapsed = grace ? grace.elapsed : contractElapsedSec();
   const pct = clamp01(grace ? grace.percent : lastStats?.percent ?? 0);
-  const escaped = grace ? grace.escaped : game?.getContainmentState().escaped ?? 0;
-  const quote = contractQuote(def, pct, elapsed, escaped);
+  const containment = grace
+    ? { escaped: grace.escaped, escapeDistance: grace.escapeDistance }
+    : game?.getContainmentState() ?? { escaped: 0, escapeDistance: 0 };
+  const escaped = containment.escaped;
+  const escapeDistance = containment.escapeDistance;
+  const quote = contractQuote(def, pct, elapsed, escaped, escapeDistance);
   const earlyByChoice = reason === 'manual' && !quote.reached;
   const flag: ContractSettlement['flag'] = quote.lateSec > 0 ? 'late' : earlyByChoice ? 'early' : 'complete';
   // Travel and setup were paid on booking. Pay teardown and the remaining balance here.
@@ -3991,7 +4127,7 @@ function finishContract(reason: 'target' | 'manual'): ContractSettlement | null 
   company.lastJob = { siteName: def.siteName, pct, net: quote.net, currency: currencyForLocation(def.location).code };
   saveCompanyState();
   clearActiveContractMarker();
-  const settlement: ContractSettlement = { def, bpName, elapsed, pct, escaped, quote, flag, fundsAfter: company.funds };
+  const settlement: ContractSettlement = { def, bpName, elapsed, pct, escaped, escapeDistance, quote, flag, fundsAfter: company.funds };
   activeContract = null;
   contractFrozenSec = null;
   contractPausedAt = null;
@@ -4017,6 +4153,9 @@ function voidContract(message?: string): void {
   contractClockOffset = 0;
   clearActiveContractMarker();
   game?.setContractContainment(false);
+  game?.setInputLocked(false);
+  hideCraneBuild();
+  game?.setCraneBuildStage(CRANE_BUILD_DONE);
   document.getElementById('contractHud')?.classList.add('is-hidden');
   hidePhaseOverlay(true);
   renderCompanyPanel();
@@ -4039,7 +4178,7 @@ function showSettlement(s: ContractSettlement): void {
   el('#settleTitle').textContent = s.flag === 'complete' ? 'Job complete.' : s.flag === 'late' ? 'Late handover.' : 'Early handover.';
   const lateTxt = s.quote.lateSec > 0 ? ` Overdue by ${formatClock(s.quote.lateSec)}.` : '';
   const debrisTxt = s.escaped
-    ? `${s.escaped} block${s.escaped === 1 ? '' : 's'} left the containment zone.`
+    ? `${s.escaped} block${s.escaped === 1 ? '' : 's'} left the containment zone${s.escapeDistance >= 0.5 ? `, ${Math.round(s.escapeDistance)} m past the line in total` : ''}.`
     : 'All debris stayed inside the containment zone.';
   const region = REGION_MAP[s.def.region];
   const travelMode = TRAVEL_MODES[s.def.travelMode].label;
@@ -4072,7 +4211,7 @@ function showSettlement(s: ContractSettlement): void {
     ],
     [
       'Debris fines',
-      `${s.escaped} block${s.escaped === 1 ? '' : 's'} × ${money(Math.round(s.def.debrisFine * (owned.has('netting') ? 0.5 : 1)))}${owned.has('netting') ? ' · Safety Netting' : ''}`,
+      `${s.escaped} block${s.escaped === 1 ? '' : 's'} × ${money(s.def.debrisFine * DEBRIS_FINE_BLOCK_MULT)} + ${money(s.def.debrisFine * DEBRIS_FINE_METRE_MULT)}/m past the line${owned.has('netting') ? ' · Safety Netting' : ''}`,
       -s.quote.fines,
     ],
   );
@@ -4350,6 +4489,10 @@ const CAB_VIEW_LABELS: Record<CabLook, string> = {
 };
 
 function applyViewPreset(view: ViewPreset): void {
+  if (view === 'cab' && craneBuildOpen) {
+    showToast('Start the demolition, then use the cockpit.', 'info');
+    return;
+  }
   if (game) {
     const current = game.getRigState().view;
     if (current !== 'cab' && view === 'cab') viewBeforeCab = current;
@@ -4537,6 +4680,64 @@ function handleRigAction(action: string): void {
       break;
   }
   refreshRigUi();
+}
+
+/* Press-and-hold rope controls: hold to raise or lower the ball smoothly. */
+
+const ROPE_HOLD_ACTIONS: Record<string, 1 | -1> = {
+  'rope+': 1,
+  'rope-': -1,
+  'rope-down': 1,
+  'rope-up': -1,
+};
+const ROPE_HOLD_STEPS_PER_SEC = 4;
+
+let ropeHoldDir: 0 | 1 | -1 = 0;
+let ropeHoldBtn: HTMLButtonElement | null = null;
+let ropeHoldTimer = 0;
+let ropeHoldLast = 0;
+
+function stopRopeHold(): void {
+  if (ropeHoldTimer) window.clearInterval(ropeHoldTimer);
+  ropeHoldTimer = 0;
+  ropeHoldLast = 0;
+  ropeHoldDir = 0;
+  if (ropeHoldBtn) {
+    ropeHoldBtn.classList.remove('is-holding');
+    ropeHoldBtn = null;
+  }
+}
+
+function ropeHoldTick(): void {
+  if (!ropeHoldDir || !game) {
+    stopRopeHold();
+    return;
+  }
+  const now = performance.now();
+  const dt = ropeHoldLast ? Math.min(0.05, Math.max(0, (now - ropeHoldLast) / 1000)) : 0;
+  ropeHoldLast = now;
+  if (dt <= 0) return;
+  const rig = game.getRigState();
+  const before = rig.rope;
+  game.adjustRope(ropeHoldDir * rig.ropeStep * ROPE_HOLD_STEPS_PER_SEC * dt);
+  const after = game.getRigState().rope;
+  refreshRigUi();
+  // Reaching the rope limit ends the hold.
+  if (Math.abs(after - before) < 1e-4) stopRopeHold();
+}
+
+function startRopeHold(btn: HTMLButtonElement, dir: 1 | -1): void {
+  if (!game || btn.disabled || (ropeHoldDir === dir && ropeHoldBtn === btn)) return;
+  stopRopeHold();
+  audio?.unlock();
+  ropeHoldDir = dir;
+  ropeHoldBtn = btn;
+  btn.classList.add('is-holding');
+  // A small first nudge so a quick tap still moves the ball a little.
+  game.adjustRope(dir * 0.08);
+  refreshRigUi();
+  ropeHoldLast = 0;
+  ropeHoldTimer = window.setInterval(ropeHoldTick, 16);
 }
 
 function updateHint(): void {
@@ -4882,8 +5083,8 @@ function queueContractFinish(): void {
   if (!activeContract || activeContract.phase !== 'demolish' || contractFinishPending) return;
   const percent = clamp01(lastStats?.percent ?? 0);
   const elapsed = contractElapsedSec();
-  const escaped = game?.getContainmentState().escaped ?? 0;
-  contractFinishPending = { percent, elapsed, escaped, swingsLeft: CELEBRATE_GRACE_SWINGS };
+  const containment = game?.getContainmentState() ?? { escaped: 0, escapeDistance: 0 };
+  contractFinishPending = { percent, elapsed, escaped: containment.escaped, escapeDistance: containment.escapeDistance, swingsLeft: CELEBRATE_GRACE_SWINGS };
   // Stop the job clock and lock the payout at the moment the target was hit.
   contractFrozenSec = elapsed;
   contractPausedAt = null;
@@ -5509,9 +5710,11 @@ function bindStaticUi(): void {
     }
     const actBtn = target.closest<HTMLButtonElement>('[data-cab-action]');
     if (!actBtn) return;
+    const action = actBtn.dataset.cabAction;
+    // Rope buttons are press-and-hold; a keyboard click moves one step.
+    if ((action === 'rope-up' || action === 'rope-down') && (e as MouseEvent).detail !== 0) return;
     audio?.unlock();
     audio?.click();
-    const action = actBtn.dataset.cabAction;
     const rig = game.getRigState();
     if (action === 'rope-up') game.adjustRope(-rig.ropeStep);
     else if (action === 'rope-down') game.adjustRope(rig.ropeStep);
@@ -5530,18 +5733,42 @@ function bindStaticUi(): void {
     const target = e.target as Element;
     const btn = target.closest<HTMLButtonElement>('[data-rig]');
     if (btn) {
+      const action = btn.dataset.rig ?? '';
+      // Rope buttons are press-and-hold; a keyboard click moves one step.
+      if ((action === 'rope-' || action === 'rope+') && (e as MouseEvent).detail !== 0) return;
       audio?.unlock();
       audio?.click();
-      handleRigAction(btn.dataset.rig ?? '');
+      handleRigAction(action);
       return;
     }
     if (target.closest('#rigReset')) {
+      stopRopeHold();
       audio?.unlock();
       audio?.click();
       game?.resetRig();
       refreshRigUi();
     }
   });
+
+  // Press-and-hold rope controls: hold to raise or lower the ball in the rig panel and the cockpit.
+  root!.addEventListener('pointerdown', (e) => {
+    if (!game || e.button !== 0) return;
+    const target = e.target instanceof Element ? e.target : null;
+    const btn = target?.closest<HTMLButtonElement>(
+      'button[data-rig="rope-"], button[data-rig="rope+"], button[data-cab-action="rope-up"], button[data-cab-action="rope-down"]',
+    );
+    if (!btn || btn.disabled) return;
+    const dir = ROPE_HOLD_ACTIONS[btn.dataset.rig ?? btn.dataset.cabAction ?? ''];
+    if (!dir) return;
+    e.preventDefault();
+    startRopeHold(btn, dir);
+  });
+  window.addEventListener('pointerup', stopRopeHold);
+  window.addEventListener('pointercancel', stopRopeHold);
+  window.addEventListener('blur', stopRopeHold);
+
+  // Crane build panel shown during site setup.
+  el('#craneBuild').addEventListener('click', (e) => onCraneBuildClick(e as MouseEvent));
 
   // Celebration.
   el('#missionPill').addEventListener('click', () => {
@@ -5576,7 +5803,7 @@ function bindStaticUi(): void {
   // Keyboard shortcuts.
   window.addEventListener('keydown', (e) => {
     if (homeOpen) return;
-    if (phaseOpen) return;
+    if (phaseOpen || craneBuildOpen) return;
     if (e.key === 'Escape') {
       if (modalMode) {
         closeModal();
@@ -5824,7 +6051,8 @@ async function boot(): Promise<void> {
       },
       company: {
         state: () => {
-          const escaped = game?.getContainmentState().escaped ?? 0;
+          const containment = game?.getContainmentState() ?? { escaped: 0, escapeDistance: 0 };
+          const escaped = containment.escaped;
           const elapsed = contractElapsedSec();
           return {
             funds: company.funds,
@@ -5839,6 +6067,7 @@ async function boot(): Promise<void> {
             phase: pendingSettlement ? 'teardown' : activeContract?.phase ?? null,
             finishing: contractFinishPending !== null,
             overlay: { open: phaseOpen, kind: phaseKind },
+            craneBuild: { open: craneBuildOpen, stage: game?.getCraneBuildStage() ?? null },
             pendingSettlement: pendingSettlement ? { id: pendingSettlement.def.id, net: pendingSettlement.quote.net } : null,
             active: activeContract
               ? {
@@ -5847,7 +6076,8 @@ async function boot(): Promise<void> {
                   paused: contractPausedAt !== null,
                   elapsed,
                   escaped,
-                  quote: contractQuote(activeContract.def, lastStats?.percent ?? 0, elapsed, escaped),
+                  escapeDistance: containment.escapeDistance,
+                  quote: contractQuote(activeContract.def, lastStats?.percent ?? 0, elapsed, escaped, containment.escapeDistance),
                   containment: game?.getContainmentState(),
                 }
               : null,
@@ -5949,9 +6179,9 @@ async function boot(): Promise<void> {
           updateContractUi();
           return contractElapsedSec();
         },
-        quote: (id: string, pct: number, elapsed: number, escaped: number) => {
+        quote: (id: string, pct: number, elapsed: number, escaped: number, escapeDistance = 0) => {
           const def = CONTRACTS.find((c) => c.id === id);
-          return def ? contractQuote(def, pct, elapsed, escaped) : null;
+          return def ? contractQuote(def, pct, elapsed, escaped, escapeDistance) : null;
         },
       },
       hud: {
