@@ -13,6 +13,9 @@
   /* Clear space for the "Powered by Netlify" badge in the bottom-right corner. */
   --netlify-safe-x: 200px;
   --netlify-safe-y: 76px;
+  /* Phone tool dock: distance from the bottom of the viewport to the top edge of the dock,
+     including the gap below it. Phone HUD controls stack above this shared offset. */
+  --phone-dock-h: 0px;
 }
 
 * {
@@ -3980,20 +3983,25 @@ label.reset-row.is-disabled:hover {
 
 @media (max-width: 739px) and (orientation: portrait) {
   /* Portrait phones: two dock rows so every tool and action is a thumb-sized target.
-     Everything above the dock steps up by the extra row height. */
+     The dock is 2 rows x 46 px + 4 px gap + 8 px padding + 2 px border = 106 px tall,
+     with an 8 px gap and the safe area below it. Everything above the dock steps up from --phone-dock-h. */
+  :root {
+    --phone-dock-h: calc(var(--netlify-safe-y) + 114px);
+  }
+
   .cab-menu {
-    bottom: calc(var(--netlify-safe-y) + 120px);
+    bottom: calc(var(--phone-dock-h) + 6px);
   }
 
   #viewport.cab-view .rig-panel {
-    bottom: calc(var(--netlify-safe-y) + 280px);
-    max-height: min(calc(100% - 582px), calc(100% - var(--netlify-safe-y) - 280px - var(--hud-rig-top, 224px)));
+    bottom: calc(var(--phone-dock-h) + 166px);
+    max-height: min(calc(100% - var(--phone-dock-h) - 392px), calc(100% - var(--phone-dock-h) - 166px - var(--hud-rig-top, 224px)));
   }
 
   /* The rig panel scrolls inside the space below the progress card and mission pill. */
   .rig-panel {
-    bottom: calc(var(--netlify-safe-y) + 120px);
-    max-height: min(calc(100% - 420px), calc(100% - var(--netlify-safe-y) - 120px - var(--hud-rig-top, 224px)));
+    bottom: calc(var(--phone-dock-h) + 6px);
+    max-height: min(calc(100% - var(--phone-dock-h) - 230px), calc(100% - var(--phone-dock-h) - 6px - var(--hud-rig-top, 224px)));
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -4005,15 +4013,15 @@ label.reset-row.is-disabled:hover {
 
   .toast-stack {
     top: auto;
-    bottom: calc(var(--netlify-safe-y) + 186px);
+    bottom: calc(var(--phone-dock-h) + 72px);
   }
 
   .hint-bar {
-    bottom: calc(var(--netlify-safe-y) + 120px);
+    bottom: calc(var(--phone-dock-h) + 6px);
   }
 
   .tool-dock {
-    bottom: calc(var(--netlify-safe-y) + 8px);
+    bottom: calc(var(--phone-dock-h) - 106px);
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     gap: 4px;
@@ -6952,8 +6960,7 @@ ul.phase-checks li::before {
 }
 
 @media (min-width: 530px) and (max-width: 760px) and (orientation: landscape) {
-  /* Landscape phones 530-760 px wide: two dock rows keep every button a thumb-sized target,
-     and the controls above the dock step up by the extra row. */
+  /* Landscape phones 530-760 px wide: two dock rows keep every button a thumb-sized target. */
   .tool-dock {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
@@ -6988,45 +6995,57 @@ ul.phase-checks li::before {
     margin-left: 0;
     font-size: 8px;
   }
+}
+
+@media (max-width: 760px) and (orientation: landscape) {
+  /* Landscape phones: the two-row dock is 2 rows x 42 px + 4 px gap + 8 px padding + 2 px border = 98 px,
+     plus the 12 px gap below it. The shared --phone-dock-h offset places every control above the dock. */
+  :root {
+    --phone-dock-h: 110px;
+  }
+
+  .tool-dock {
+    bottom: calc(var(--phone-dock-h) - 98px);
+  }
 
   .cab-menu {
-    bottom: 116px;
+    bottom: calc(var(--phone-dock-h) + 6px);
   }
 
   /* The rig panel scrolls inside the space below the top bar and above the dock. */
   .rig-panel {
-    bottom: 116px;
-    max-height: calc(100% - 174px);
+    bottom: calc(var(--phone-dock-h) + 6px);
+    max-height: calc(100% - var(--phone-dock-h) - 64px);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
   /* The mission pill tucks above the dock when the rig panel is open. */
   #app.has-rig #viewport:not(.cab-view) .mission-pill {
-    bottom: 116px;
+    bottom: calc(var(--phone-dock-h) + 6px);
   }
 
   /* Cab view: on short screens the rig panel is pinned under the top bar, so cap it above the dock. */
   #viewport.cab-view .rig-panel {
-    max-height: calc(100% - 172px);
+    max-height: calc(100% - var(--phone-dock-h) - 62px);
   }
 }
 
-@media (min-width: 530px) and (max-width: 760px) and (orientation: landscape) and (min-height: 431px) {
+@media (max-width: 760px) and (orientation: landscape) and (min-height: 431px) {
   /* Taller landscape screens keep the hint bar and toasts above the two-row dock. */
   .hint-bar {
-    bottom: 122px;
+    bottom: calc(var(--phone-dock-h) + 12px);
   }
 
   .toast-stack {
     top: auto;
-    bottom: 174px;
+    bottom: calc(var(--phone-dock-h) + 64px);
   }
 }
 
-@media (min-width: 530px) and (max-width: 760px) and (orientation: landscape) and (min-height: 641px) {
+@media (max-width: 760px) and (orientation: landscape) and (min-height: 641px) {
   #viewport.cab-view .rig-panel {
-    bottom: 258px;
+    bottom: calc(var(--phone-dock-h) + 148px);
   }
 }
 

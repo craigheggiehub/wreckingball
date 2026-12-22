@@ -2358,6 +2358,17 @@ function hudSafeZone(): { x: number; y: number } {
   return { x: Number.isFinite(x) ? x : 200, y: Number.isFinite(y) ? y : 76 };
 }
 
+/**
+ * Height in CSS pixels that the phone tool dock covers at the bottom of the scene.
+ * Landscape phones read the shared --phone-dock-h variable, so the camera framing
+ * clears the same dock that the HUD controls sit above. Other layouts return 0.
+ */
+function hudDockHeight(): number {
+  if (!window.matchMedia('(max-width: 760px) and (orientation: landscape)').matches) return 0;
+  const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--phone-dock-h'));
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 /** Keeps a floating menu inside the viewport and clear of the bottom-right badge corner. */
 function clampHudPosition(menu: HTMLElement, left: number, top: number): { left: number; top: number } {
   const viewport = document.getElementById('viewport');
@@ -5945,6 +5956,7 @@ async function boot(): Promise<void> {
 
     const canvas = el<HTMLCanvasElement>('#scene');
     game = new Game(canvas, audio, {
+      hudDockHeight: () => hudDockHeight(),
       onStats: (stats) => updateHud(stats),
       onBombCount: (count, max) => updateBombUi(count, max),
       onToast: (message, kind) => showToast(message, kind),
