@@ -210,6 +210,10 @@ const CRANE_STEP_X = 0.5;
 const CRANE_STEP_Z = 0.5;
 const RIG_MIRROR_SHIFT = 2.4;
 const ROPE_STEP = 0.5;
+const JIB_REACH_STEP = 0.5;
+// Jib reach offset limits: retract stops before the hanging ball reaches the structure; extend stays in frame.
+const JIB_REACH_MIN = -1.0;
+const JIB_REACH_MAX = 5.0;
 const SWING_ANGLE_MIN = (30 * Math.PI) / 180;
 const SWING_ANGLE_MAX = (52 * Math.PI) / 180;
 const SWING_ANGLE_DEFAULT = 0.62;
@@ -384,6 +388,8 @@ export class Game {
   private inputLocked = false;
   private anchorPoint = new THREE.Vector3(5, 20, 0);
   private ballAnchorBaseX = 5;
+  /** Player offset on the jib reach: negative pulls the trolley and rope closer to the mast and cab. */
+  private jibReach = 0;
   private craneSide: 1 | -1 = 1;
   private craneOffset = { x: 0, z: 0 };
   private swingPullAngle = SWING_ANGLE_DEFAULT;
@@ -827,6 +833,7 @@ export class Game {
     this.swingPullAngle = SWING_ANGLE_DEFAULT;
     this.craneYaw = 0;
     this.ballAnchorBaseX = anchorX;
+    this.jibReach = 0;
     this.craneBaseJibY = jibY;
     this.jibY = jibY;
     // The jib can rise, but never lower below roof clearance.
@@ -1070,6 +1077,10 @@ export class Game {
     ropeStep: number;
     craneX: number;
     craneZ: number;
+    reach: number;
+    reachMin: number;
+    reachMax: number;
+    reachStep: number;
     craneMinX: number;
     craneMaxX: number;
     craneMaxZ: number;
@@ -1102,6 +1113,10 @@ export class Game {
       ropeMax: this.ropeMax,
       ropeBase: this.ballRopeBase,
       ropeStep: ROPE_STEP,
+      reach: this.jibAnchorX() - TOWER_X,
+      reachMin: this.ballAnchorBaseX + JIB_REACH_MIN - TOWER_X,
+      reachMax: this.ballAnchorBaseX + JIB_REACH_MAX - TOWER_X,
+      reachStep: JIB_REACH_STEP,
       craneX: this.craneOffset.x,
       craneZ: this.craneOffset.z,
       craneMinX: this.craneMinX(),
@@ -1228,6 +1243,26 @@ export class Game {
     return this.jibY;
   }
 
+  /** Extends or retracts the jib so the trolley and rope sit further from or closer to the mast and cab. */
+  adjustJibReach(delta: number): number {
+    const next = clamp(this.jibReach + delta, JIB_REACH_MIN, JIB_REACH_MAX);
+    if (Math.abs(next - this.jibReach) < 1e-4) return this.jibReach;
+    const theta = clamp(this.currentBallTheta(), -DRAG_LIMIT, DRAG_LIMIT);
+    this.jibReach = next;
+    this.computeFraming();
+    this.rebuildCrane();
+    this.repositionBall(theta);
+    // A centred lens and free look belong to the cockpit: leave the cab camera as it is.
+    if (this.currentView !== 'cab') this.applyView(this.currentView, false);
+    this.updateBallVisuals();
+    return this.jibReach;
+  }
+
+  /** World x of the trolley and rope anchor for the current jib reach. */
+  private jibAnchorX(): number {
+    return this.ballAnchorBaseX + this.jibReach;
+  }
+
   private rebuildCrane(): void {
     if (this.craneGroup) {
       disposeObject(this.craneGroup);
@@ -1235,7 +1270,7 @@ export class Game {
       this.craneGroup = null;
       this.crane = null;
     }
-    const crane = createCrane(this.jibY, this.ballAnchorBaseX);
+    const crane = createCrane(this.jibY, this.jibAnchorX());
     this.crane = crane;
     this.craneGroup = crane.group;
     this.scene.add(crane.group);
@@ -1345,12 +1380,13 @@ export class Game {
     this.swingPullAngle = SWING_ANGLE_DEFAULT;
     this.craneYaw = 0;
     this.jibY = this.craneBaseJibY;
+    this.jibReach = 0;
+    this.computeFraming();
     this.rebuildCrane();
     this.updateRopeBounds();
     this.ballRopeLength = clamp(this.ballRopeBase, this.ropeMin, this.ropeMax);
     this.resetBallToRest();
     this.resetCabLook();
-    this.refreshBaseTarget();
     this.applyView(this.currentView, false);
     this.updateBallVisuals();
   }
@@ -1363,7 +1399,7 @@ export class Game {
     this.swingDir.set(side * c, 0, -side * s);
     const mastX = side * TOWER_X + this.craneOffset.x;
     const mastZ = this.craneOffset.z;
-    const reach = this.ballAnchorBaseX - TOWER_X;
+    const reach = this.jibAnchorX() - TOWER_X;
     this.anchorPoint.set(
       mastX + this.swingDir.x * reach,
       this.jibY - 0.58,
@@ -1427,6 +1463,7 @@ export class Game {
       anchor: { x: this.anchorPoint.x, y: this.anchorPoint.y, z: this.anchorPoint.z },
       rope: this.ballRopeLength,
       rig: {
+        jibReach: this.jibReach,
         ropeMin: this.ropeMin,
         ropeMax: this.ropeMax,
         ropeBase: this.ballRopeBase,
@@ -3058,7 +3095,7 @@ export class Game {
     const tanVisY = tanV * (visibleH / h);
     // The decorative counter-jib may leave frame; the apex, jib end and ball should stay in view.
     const minX = TOWER_X - 1.4;
-    const maxX = info.anchorX + 2.3;
+    const maxX = this.jibAnchorX() + 2.3;
     const widthNeeded = (maxX - minX) / 0.63;
     const rH = widthNeeded / (2 * tanVisX);
     const frameTop = Math.max(info.jibY + 3.25, info.top + 1.5, 9.8);

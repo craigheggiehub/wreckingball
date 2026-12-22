@@ -1178,6 +1178,7 @@ root.innerHTML = /* html */ `
         <span>View <b id="cabViewName">Front</b></span>
         <span>Slew <b id="cabSlew">0°</b></span>
         <span>Height <b id="cabHeight">16.0 m</b></span>
+        <span>Reach <b id="cabReach">0.0 m</b></span>
         <span>Rope <b id="cabRope">10.0 m</b></span>
         <span>Angle <b id="cabAngle">36°</b></span>
         ${hudCtl('cab', 'Cockpit controls')}
@@ -1196,6 +1197,8 @@ root.innerHTML = /* html */ `
         <div class="cab-tune-group">
           <button type="button" data-cab-action="rope-up" title="Press and hold to raise the ball">Rope −</button>
           <button type="button" data-cab-action="rope-down" title="Press and hold to lower the ball">Rope +</button>
+          <button type="button" data-cab-action="reach-in" title="Press and hold: retracts the jib and moves the rope closer to the cab">Reach −</button>
+          <button type="button" data-cab-action="reach-out" title="Press and hold: extends the jib and moves the rope further from the cab">Reach +</button>
         </div>
         <div class="cab-tune-group">
           <button type="button" data-cab-action="center" title="Reset look and zoom">Center</button>
@@ -1227,6 +1230,14 @@ root.innerHTML = /* html */ `
           <button type="button" data-rig="height-" aria-label="Lower crane" title="Lower the jib and cab">−</button>
           <b id="rigHeight">16.0 m</b>
           <button type="button" data-rig="height+" aria-label="Raise crane" title="Raise the jib and cab">+</button>
+        </div>
+      </div>
+      <div class="rig-row">
+        <span class="rig-label">Reach</span>
+        <div class="rig-step">
+          <button type="button" data-rig="reach-" aria-label="Press and hold to retract the jib" title="Press and hold: retracts the jib and moves the rope closer to the cab">−</button>
+          <b id="rigReach">0.0 m</b>
+          <button type="button" data-rig="reach+" aria-label="Press and hold to extend the jib" title="Press and hold: extends the jib and moves the rope further from the cab">+</button>
         </div>
       </div>
       <div class="rig-row">
@@ -1264,7 +1275,7 @@ root.innerHTML = /* html */ `
       </div>
       <div class="rig-foot">
         <span id="rigFootNote">Glue holds each block until it is hit.</span>
-        <button class="rig-reset" id="rigReset" type="button" title="Reset rope, slew, height, crane position, swing direction and angle">Reset</button>
+        <button class="rig-reset" id="rigReset" type="button" title="Reset rope, jib reach, slew, height, crane position, swing direction and angle">Reset</button>
       </div>
     </section>
 
@@ -1301,7 +1312,7 @@ root.innerHTML = /* html */ `
         <kbd>3</kbd>
       </button>
       <span class="dock-sep" aria-hidden="true"></span>
-      <button class="dock-btn rig" id="rigBtn" type="button" title="Crane rig: slew, height, rope, crane position, swing direction and pull angle" aria-expanded="true" aria-controls="rigPanel">
+      <button class="dock-btn rig" id="rigBtn" type="button" title="Crane rig: slew, height, reach, rope, crane position, swing direction and pull angle" aria-expanded="true" aria-controls="rigPanel">
         ${ICONS.rig}<span>Rig</span>
       </button>
       <button class="dock-btn swing" id="swingBtn" type="button" title="Swing the wrecking ball">
@@ -2613,7 +2624,7 @@ function openHome(): void {
   if (settlementOpen) closeSettlement();
   if (!el('#celebration').classList.contains('is-hidden') || celebratePending) hideCelebration();
   if (contractFinishPending) hideMissionPill();
-  stopRopeHold();
+  stopHold();
   closeDrawer();
   homeOpen = true;
   pauseContractClock();
@@ -3977,7 +3988,7 @@ function showCraneBuild(): void {
 
 function hideCraneBuild(): void {
   craneBuildOpen = false;
-  stopRopeHold();
+  stopHold();
   root?.classList.remove('is-crane-build');
   document.getElementById('craneBuild')?.classList.add('is-hidden');
 }
@@ -4565,6 +4576,7 @@ function refreshRigUi(): void {
   el('#rigRope').textContent = `${rig.rope.toFixed(1)} m`;
   el('#rigSlew').textContent = yawLabel;
   el('#rigHeight').textContent = `${rig.jibY.toFixed(1)} m`;
+  el('#rigReach').textContent = `${rig.reach.toFixed(1)} m`;
   el('#rigPos').textContent = `${fmtSigned(rig.craneX)} / ${fmtSigned(rig.craneZ)} m`;
   el('#rigAngle').textContent = `${Math.round((rig.pullAngle * 180) / Math.PI)}°`;
   el('#rigState').textContent = rig.side === 1 ? 'Swings left' : 'Swings right';
@@ -4579,6 +4591,7 @@ function refreshRigUi(): void {
   el('#viewport').classList.toggle('cab-view', inCab);
   el('#cabSlew').textContent = yawLabel;
   el('#cabHeight').textContent = `${rig.jibY.toFixed(1)} m`;
+  el('#cabReach').textContent = `${rig.reach.toFixed(1)} m`;
   el('#cabRope').textContent = `${rig.rope.toFixed(1)} m`;
   el('#cabAngle').textContent = `${Math.round((rig.pullAngle * 180) / Math.PI)}°`;
   el('#cabViewName').textContent = CAB_VIEW_LABELS[rig.cabView] ?? 'Front';
@@ -4610,6 +4623,8 @@ function refreshRigUi(): void {
   setDisabled('slew-right', rig.yaw <= rig.yawMin + 1e-3);
   setDisabled('height-', rig.jibY <= rig.jibMin + 1e-3);
   setDisabled('height+', rig.jibY >= rig.jibMax - 1e-3);
+  setDisabled('reach-', rig.reach <= rig.reachMin + 1e-3);
+  setDisabled('reach+', rig.reach >= rig.reachMax - 1e-3);
   setDisabled('rope-', rig.rope <= rig.ropeMin + 1e-3);
   setDisabled('rope+', rig.rope >= rig.ropeMax - 1e-3);
   updateHint();
@@ -4625,6 +4640,8 @@ function refreshRigUi(): void {
   };
   setCabDisabled('rope-up', rig.rope <= rig.ropeMin + 1e-3);
   setCabDisabled('rope-down', rig.rope >= rig.ropeMax - 1e-3);
+  setCabDisabled('reach-in', rig.reach <= rig.reachMin + 1e-3);
+  setCabDisabled('reach-out', rig.reach >= rig.reachMax - 1e-3);
   refreshCabFov();
 }
 
@@ -4669,6 +4686,12 @@ function handleRigAction(action: string): void {
     case 'height+':
       game.adjustCraneHeight(rig.heightStep);
       break;
+    case 'reach-':
+      game.adjustJibReach(-rig.reachStep);
+      break;
+    case 'reach+':
+      game.adjustJibReach(rig.reachStep);
+      break;
     case 'rope-':
       game.adjustRope(-rig.ropeStep);
       break;
@@ -4705,62 +4728,79 @@ function handleRigAction(action: string): void {
   refreshRigUi();
 }
 
-/* Press-and-hold rope controls: hold to raise or lower the ball smoothly. */
+/* Press-and-hold rope and jib reach controls: hold to move the ball or the jib smoothly. */
 
-const ROPE_HOLD_ACTIONS: Record<string, 1 | -1> = {
-  'rope+': 1,
-  'rope-': -1,
-  'rope-down': 1,
-  'rope-up': -1,
+type HoldKind = 'rope' | 'reach';
+const HOLD_ACTIONS: Record<string, { dir: 1 | -1; kind: HoldKind }> = {
+  'rope+': { dir: 1, kind: 'rope' },
+  'rope-': { dir: -1, kind: 'rope' },
+  'rope-down': { dir: 1, kind: 'rope' },
+  'rope-up': { dir: -1, kind: 'rope' },
+  'reach+': { dir: 1, kind: 'reach' },
+  'reach-': { dir: -1, kind: 'reach' },
+  'reach-out': { dir: 1, kind: 'reach' },
+  'reach-in': { dir: -1, kind: 'reach' },
 };
-const ROPE_HOLD_STEPS_PER_SEC = 4;
+const HOLD_STEPS_PER_SEC = 4;
+const HOLD_NUDGE = 0.08;
 
-let ropeHoldDir: 0 | 1 | -1 = 0;
-let ropeHoldBtn: HTMLButtonElement | null = null;
-let ropeHoldTimer = 0;
-let ropeHoldLast = 0;
+let holdKey = '';
+let holdBtn: HTMLButtonElement | null = null;
+let holdTimer = 0;
+let holdLast = 0;
 
-function stopRopeHold(): void {
-  if (ropeHoldTimer) window.clearInterval(ropeHoldTimer);
-  ropeHoldTimer = 0;
-  ropeHoldLast = 0;
-  ropeHoldDir = 0;
-  if (ropeHoldBtn) {
-    ropeHoldBtn.classList.remove('is-holding');
-    ropeHoldBtn = null;
+function stopHold(): void {
+  if (holdTimer) window.clearInterval(holdTimer);
+  holdTimer = 0;
+  holdLast = 0;
+  holdKey = '';
+  if (holdBtn) {
+    holdBtn.classList.remove('is-holding');
+    holdBtn = null;
   }
 }
 
-function ropeHoldTick(): void {
-  if (!ropeHoldDir || !game) {
-    stopRopeHold();
+/** Applies a rope or jib reach change in metres; positive lowers the ball or extends the jib. */
+function applyHold(action: { dir: 1 | -1; kind: HoldKind }, metres: number): void {
+  if (!game) return;
+  if (action.kind === 'reach') game.adjustJibReach(action.dir * metres);
+  else game.adjustRope(action.dir * metres);
+}
+
+function holdTick(): void {
+  const action = HOLD_ACTIONS[holdKey];
+  if (!action || !game) {
+    stopHold();
     return;
   }
   const now = performance.now();
-  const dt = ropeHoldLast ? Math.min(0.05, Math.max(0, (now - ropeHoldLast) / 1000)) : 0;
-  ropeHoldLast = now;
+  const dt = holdLast ? Math.min(0.05, Math.max(0, (now - holdLast) / 1000)) : 0;
+  holdLast = now;
   if (dt <= 0) return;
   const rig = game.getRigState();
-  const before = rig.rope;
-  game.adjustRope(ropeHoldDir * rig.ropeStep * ROPE_HOLD_STEPS_PER_SEC * dt);
-  const after = game.getRigState().rope;
+  const before = action.kind === 'reach' ? rig.reach : rig.rope;
+  const step = action.kind === 'reach' ? rig.reachStep : rig.ropeStep;
+  applyHold(action, step * HOLD_STEPS_PER_SEC * dt);
+  const next = game.getRigState();
+  const after = action.kind === 'reach' ? next.reach : next.rope;
   refreshRigUi();
-  // Reaching the rope limit ends the hold.
-  if (Math.abs(after - before) < 1e-4) stopRopeHold();
+  // Reaching the limit ends the hold.
+  if (Math.abs(after - before) < 1e-4) stopHold();
 }
 
-function startRopeHold(btn: HTMLButtonElement, dir: 1 | -1): void {
-  if (!game || btn.disabled || (ropeHoldDir === dir && ropeHoldBtn === btn)) return;
-  stopRopeHold();
+function startHold(btn: HTMLButtonElement, key: string): void {
+  const action = HOLD_ACTIONS[key];
+  if (!game || btn.disabled || !action || (holdKey === key && holdBtn === btn)) return;
+  stopHold();
   audio?.unlock();
-  ropeHoldDir = dir;
-  ropeHoldBtn = btn;
+  holdKey = key;
+  holdBtn = btn;
   btn.classList.add('is-holding');
-  // A small first nudge so a quick tap still moves the ball a little.
-  game.adjustRope(dir * 0.08);
+  // A small first nudge so a quick tap still moves a little.
+  applyHold(action, HOLD_NUDGE);
   refreshRigUi();
-  ropeHoldLast = 0;
-  ropeHoldTimer = window.setInterval(ropeHoldTick, 16);
+  holdLast = 0;
+  holdTimer = window.setInterval(holdTick, 16);
 }
 
 function updateHint(): void {
@@ -5742,13 +5782,15 @@ function bindStaticUi(): void {
     const actBtn = target.closest<HTMLButtonElement>('[data-cab-action]');
     if (!actBtn) return;
     const action = actBtn.dataset.cabAction;
-    // Rope buttons are press-and-hold; a keyboard click moves one step.
-    if ((action === 'rope-up' || action === 'rope-down') && (e as MouseEvent).detail !== 0) return;
+    // Rope and reach buttons are press-and-hold; a keyboard click moves one step.
+    if (HOLD_ACTIONS[action ?? ''] && (e as MouseEvent).detail !== 0) return;
     audio?.unlock();
     audio?.click();
     const rig = game.getRigState();
     if (action === 'rope-up') game.adjustRope(-rig.ropeStep);
     else if (action === 'rope-down') game.adjustRope(rig.ropeStep);
+    else if (action === 'reach-in') game.adjustJibReach(-rig.reachStep);
+    else if (action === 'reach-out') game.adjustJibReach(rig.reachStep);
     else if (action === 'fov-in') game.adjustCabFov(-rig.cabFovStep);
     else if (action === 'fov-out') game.adjustCabFov(rig.cabFovStep);
     else if (action === 'center') game.resetCabLook();
@@ -5765,15 +5807,15 @@ function bindStaticUi(): void {
     const btn = target.closest<HTMLButtonElement>('[data-rig]');
     if (btn) {
       const action = btn.dataset.rig ?? '';
-      // Rope buttons are press-and-hold; a keyboard click moves one step.
-      if ((action === 'rope-' || action === 'rope+') && (e as MouseEvent).detail !== 0) return;
+      // Rope and reach buttons are press-and-hold; a keyboard click moves one step.
+      if (HOLD_ACTIONS[action] && (e as MouseEvent).detail !== 0) return;
       audio?.unlock();
       audio?.click();
       handleRigAction(action);
       return;
     }
     if (target.closest('#rigReset')) {
-      stopRopeHold();
+      stopHold();
       audio?.unlock();
       audio?.click();
       game?.resetRig();
@@ -5781,22 +5823,20 @@ function bindStaticUi(): void {
     }
   });
 
-  // Press-and-hold rope controls: hold to raise or lower the ball in the rig panel and the cockpit.
+  // Press-and-hold rope and jib reach controls in the rig panel and the cockpit.
   root!.addEventListener('pointerdown', (e) => {
     if (!game || e.button !== 0) return;
     const target = e.target instanceof Element ? e.target : null;
-    const btn = target?.closest<HTMLButtonElement>(
-      'button[data-rig="rope-"], button[data-rig="rope+"], button[data-cab-action="rope-up"], button[data-cab-action="rope-down"]',
-    );
+    const btn = target?.closest<HTMLButtonElement>('button[data-rig], button[data-cab-action]');
     if (!btn || btn.disabled) return;
-    const dir = ROPE_HOLD_ACTIONS[btn.dataset.rig ?? btn.dataset.cabAction ?? ''];
-    if (!dir) return;
+    const key = btn.dataset.rig ?? btn.dataset.cabAction ?? '';
+    if (!HOLD_ACTIONS[key]) return;
     e.preventDefault();
-    startRopeHold(btn, dir);
+    startHold(btn, key);
   });
-  window.addEventListener('pointerup', stopRopeHold);
-  window.addEventListener('pointercancel', stopRopeHold);
-  window.addEventListener('blur', stopRopeHold);
+  window.addEventListener('pointerup', stopHold);
+  window.addEventListener('pointercancel', stopHold);
+  window.addEventListener('blur', stopHold);
 
   // Crane build panel shown during site setup.
   el('#craneBuild').addEventListener('click', (e) => onCraneBuildClick(e as MouseEvent));
