@@ -27,6 +27,7 @@ import {
   isWeaponTool,
   type CabLook,
   type GameStats,
+  type HudInsets,
   type Tool,
   type ViewPreset,
   type WeaponAmmo,
@@ -2359,14 +2360,22 @@ function hudSafeZone(): { x: number; y: number } {
 }
 
 /**
- * Height in CSS pixels that the phone tool dock covers at the bottom of the scene.
- * Landscape phones read the shared --phone-dock-h variable, so the camera framing
- * clears the same dock that the HUD controls sit above. Other layouts return 0.
+ * CSS pixels the phone HUD covers at the top, bottom and left of the scene.
+ * Landscape phones set the shared --scene-inset-* variables so the camera
+ * frames the open area that the HUD leaves. Other layouts return zeros.
  */
-function hudDockHeight(): number {
-  if (!window.matchMedia('(max-width: 760px) and (orientation: landscape)').matches) return 0;
-  const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--phone-dock-h'));
-  return Number.isFinite(value) && value > 0 ? value : 0;
+function hudInsets(): HudInsets {
+  const host = document.getElementById('viewport') ?? document.documentElement;
+  const style = getComputedStyle(host);
+  const read = (name: string): number => {
+    const value = parseFloat(style.getPropertyValue(name));
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  };
+  return {
+    top: read('--scene-inset-top'),
+    bottom: read('--scene-inset-bottom'),
+    left: read('--scene-inset-left'),
+  };
 }
 
 /** Keeps a floating menu inside the viewport and clear of the bottom-right badge corner. */
@@ -5956,7 +5965,7 @@ async function boot(): Promise<void> {
 
     const canvas = el<HTMLCanvasElement>('#scene');
     game = new Game(canvas, audio, {
-      hudDockHeight: () => hudDockHeight(),
+      hudInsets: () => hudInsets(),
       onStats: (stats) => updateHud(stats),
       onBombCount: (count, max) => updateBombUi(count, max),
       onToast: (message, kind) => showToast(message, kind),

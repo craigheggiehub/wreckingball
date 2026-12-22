@@ -54,6 +54,13 @@ export interface GameStats {
   target: number;
 }
 
+/** CSS pixels the phone HUD covers at the top, bottom and left edges of the viewport. */
+export interface HudInsets {
+  top: number;
+  bottom: number;
+  left: number;
+}
+
 export interface GameCallbacks {
   onStats: (stats: GameStats) => void;
   onBombCount: (count: number, max: number) => void;
@@ -65,8 +72,8 @@ export interface GameCallbacks {
   onWeaponsChanged?: (ammo: WeaponAmmo) => void;
   onXrayChange?: (on: boolean) => void;
   onDebrisEscaped?: (count: number) => void;
-  /** Height in CSS pixels that the bottom HUD (phone dock) covers; framed shots stay above it. */
-  hudDockHeight?: () => number;
+  /** CSS pixels the phone HUD covers at each viewport edge; framed shots stay in the open part. */
+  hudInsets?: () => HudInsets;
 }
 
 interface Block {
@@ -447,8 +454,8 @@ export class Game {
   private camDes: CamPose = { theta: 0.46, phi: 1.2, radius: 36, tx: 0, ty: 6, tz: 0 };
   private baseRadius = 36;
   private baseTarget = { x: 0, y: 6, z: 0 };
-  /** CSS pixels of the viewport bottom covered by the phone dock (0 on other layouts). */
-  private hudDock = 0;
+  /** CSS pixels of the viewport covered by HUD panels (zeros on other layouts). */
+  private hudInset: HudInsets = { top: 0, bottom: 0, left: 0 };
   private currentView: ViewPreset = 'hero';
   private shake = 0;
 
@@ -2994,7 +3001,11 @@ export class Game {
     const h = Math.max(1, parent?.clientHeight ?? this.canvas.clientHeight ?? 1);
     this.viewportW = w;
     this.viewportH = h;
-    this.hudDock = clamp(this.callbacks.hudDockHeight?.() ?? 0, 0, h * 0.45);
+    const insets = this.callbacks.hudInsets?.() ?? { top: 0, bottom: 0, left: 0 };
+    const left = clamp(insets.left, 0, w - 1);
+    const top = clamp(insets.top, 0, h - 1);
+    const bottom = clamp(insets.bottom, 0, h - top - 1);
+    this.hudInset = { top, bottom, left };
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
@@ -3013,16 +3024,19 @@ export class Game {
   }
 
   /**
-   * Shifts the projection up by half the dock height so the framed shot sits in
-   * the visible area above the phone dock. Cab view keeps a centred lens.
+   * Shifts the projection so the framed shot sits in the part of the viewport
+   * that the phone HUD leaves open. Cab view keeps a centred lens.
    */
   private applyViewOffset(): void {
-    const dock = this.currentView === 'cab' ? 0 : this.hudDock;
-    if (dock <= 0.5) {
+    const ins = this.currentView === 'cab' ? { top: 0, bottom: 0, left: 0 } : this.hudInset;
+    // Lens offset: positive x moves the scene left, positive y moves it up.
+    const lensX = -ins.left / 2;
+    const lensY = (ins.bottom - ins.top) / 2;
+    if (Math.abs(lensX) < 0.5 && Math.abs(lensY) < 0.5) {
       if (this.camera.view !== null) this.camera.clearViewOffset();
       return;
     }
-    this.camera.setViewOffset(this.viewportW, this.viewportH, 0, dock / 2, this.viewportW, this.viewportH);
+    this.camera.setViewOffset(this.viewportW, this.viewportH, lensX, lensY, this.viewportW, this.viewportH);
   }
 
   /**
@@ -3031,24 +3045,29 @@ export class Game {
    */
   private computeFraming(): void {
     const info = this.structInfo;
-    const aspect = Math.max(0.2, this.viewportW / Math.max(1, this.viewportH));
+    const w = Math.max(1, this.viewportW);
+    const h = Math.max(1, this.viewportH);
+    const ins = this.hudInset;
+    const aspect = Math.max(0.2, w / h);
     const tanV = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-    // On landscape phones the dock covers the bottom of the canvas. Fit the vertical shot
-    // into the part above the dock so the pad front and placed objects stay visible.
-    const visibleH = Math.max(1, this.viewportH - this.hudDock);
-    const tanVis = tanV * (visibleH / Math.max(1, this.viewportH));
+    // On landscape phones HUD panels cover the top bar, progress card and dock.
+    // Fit the shot into the open area they leave so the crane top, building and pad stay visible.
+    const visibleW = Math.max(1, w - ins.left);
+    const visibleH = Math.max(1, h - ins.top - ins.bottom);
+    const tanVisX = tanV * aspect * (visibleW / w);
+    const tanVisY = tanV * (visibleH / h);
     // The decorative counter-jib may leave frame; the apex, jib end and ball should stay in view.
     const minX = TOWER_X - 1.4;
     const maxX = info.anchorX + 2.3;
     const widthNeeded = (maxX - minX) / 0.63;
-    const rH = widthNeeded / (2 * tanV * aspect);
+    const rH = widthNeeded / (2 * tanVisX);
     const frameTop = Math.max(info.jibY + 3.25, info.top + 1.5, 9.8);
     const targetY = Math.max(3.8, frameTop * 0.385);
     const above = frameTop - targetY;
     const below = targetY + 0.8;
-    const rV = (Math.max(above, below) * 1.06) / tanVis;
+    const rV = (Math.max(above, below) * 1.06) / tanVisY;
     this.baseRadius = clamp(Math.max(rH, rV) * 1.12 + 2, 24, 150);
-    const span = 2 * tanV * aspect * this.baseRadius;
+    const span = 2 * tanVisX * this.baseRadius;
     this.frameCenter = { x: TOWER_X + 0.155 * span, y: targetY };
     this.refreshBaseTarget();
   }

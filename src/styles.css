@@ -7002,6 +7002,17 @@ ul.phase-checks li::before {
      plus the 12 px gap below it. The shared --phone-dock-h offset places every control above the dock. */
   :root {
     --phone-dock-h: 110px;
+    /* Open area for the scene: below the 50 px top bar, right of the progress card
+       (left 12 px + width 236 px) and above the dock. The game frames the shot inside it. */
+    --scene-inset-top: 56px;
+    --scene-inset-left: 256px;
+    --scene-inset-bottom: var(--phone-dock-h);
+  }
+
+  /* Contract jobs swap the progress card for a full-width banner, so keep the old framing there. */
+  #viewport.has-contract {
+    --scene-inset-top: 0px;
+    --scene-inset-left: 0px;
   }
 
   .tool-dock {
