@@ -1787,8 +1787,152 @@ function heliosHouse(): Blueprint {
   );
 }
 
+function zacFigure(): Blueprint {
+  const v = new Vox();
+  const CX = 9;
+  const skin = '#efc49a';
+  const skinShade = '#e3b184';
+  const blue = '#1d6f96';
+  const blueDark = '#175d7f';
+  const yellow = '#f4c72e';
+  const shoe = '#262b30';
+  const white = '#f7f2e6';
+  const ink = '#22262a';
+
+  // Black shoes with the toes turned out.
+  paintBox(v, 2, 7, 0, 0, 1, 4, 'rubber', (x, y, z) => tone(shoe, x, y, z, 0.06));
+  paintBox(v, 3, 7, 1, 1, 1, 3, 'rubber', (x, y, z) => tone(shoe, x, y, z, 0.06));
+  paintBox(v, 11, 16, 0, 0, 1, 4, 'rubber', (x, y, z) => tone(shoe, x, y, z, 0.06));
+  paintBox(v, 11, 15, 1, 1, 1, 3, 'rubber', (x, y, z) => tone(shoe, x, y, z, 0.06));
+
+  // Thick trouser legs with the feet apart.
+  for (let y = 2; y <= 10; y++) {
+    const s = y <= 4 ? 0 : 1;
+    for (let z = 1; z <= 3; z++) {
+      for (let x = 3 + s; x <= 7 + s; x++) {
+        const inner = x === 7 + s;
+        v.set(x, y, z, 'paint', tone(inner ? blueDark : blue, x, y, z, 0.05));
+      }
+      for (let x = 11 - s; x <= 15 - s; x++) {
+        const inner = x === 11 - s;
+        v.set(x, y, z, 'paint', tone(inner ? blueDark : blue, x, y, z, 0.05));
+      }
+    }
+  }
+  for (let z = 1; z <= 3; z++) v.set(9, 10, z, 'paint', tone(blueDark, 9, 10, z, 0.05));
+
+  // Yellow belt and blue jumpsuit torso.
+  paintBox(v, 4, 14, 11, 12, 1, 3, 'paint', (x, y, z) => tone(yellow, x, y, z, 0.04));
+  paintBox(v, 4, 14, 13, 21, 1, 3, 'paint', (x, y, z) => tone(blue, x, y, z, 0.04));
+  paintBox(v, 7, 11, 21, 21, 1, 3, 'paint', (x, y, z) => tone(yellow, x, y, z, 0.04));
+  for (let y = 13; y <= 15; y++) {
+    for (let z = 1; z <= 3; z++) v.set(CX, y, z, 'paint', tone(yellow, CX, y, z, 0.04));
+  }
+
+  // ZAC name on the chest, front and back, in place of the number 33.
+  const letters = [
+    'XXX..X...XX',
+    '..X.X.XX..',
+    '.X..XXX.X..',
+    'X...X.X.X..',
+    'XXX.X.X..XX',
+  ];
+  for (let r = 0; r < letters.length; r++) {
+    const y = 20 - r;
+    for (let c = 0; c < letters[r].length; c++) {
+      if (letters[r][c] !== 'X') continue;
+      const x = 4 + c;
+      for (const z of [1, 3]) v.set(x, y, z, 'paint', tone(yellow, x, y, z, 0.03));
+    }
+  }
+
+  // Arms bent out to the hips, with bare hands at belt height.
+  const armRows: Array<[number, number, number]> = [
+    [21, 2, 3],
+    [20, 1, 3],
+    [19, 1, 2],
+    [18, 1, 2],
+    [17, 1, 2],
+    [16, 2, 3],
+    [15, 2, 3],
+  ];
+  for (const [y, a, b] of armRows) {
+    for (let x = a; x <= b; x++) {
+      for (let z = 1; z <= 3; z++) {
+        v.set(x, y, z, 'paint', tone(blue, x, y, z, 0.05));
+        v.set(18 - x, y, z, 'paint', tone(blue, 18 - x, y, z, 0.05));
+      }
+    }
+  }
+  for (let y = 13; y <= 14; y++) {
+    for (const x of [2, 3, 15, 16]) {
+      for (let z = 1; z <= 3; z++) v.set(x, y, z, 'paint', tone(skin, x, y, z, 0.04));
+    }
+  }
+
+  // Large round head with ears and a nose.
+  const skinPaint = (x: number, y: number, z: number) => tone(skin, x, y, z, 0.035);
+  paintBox(v, 5, 13, 24, 31, 1, 3, 'paint', skinPaint);
+  paintBox(v, 6, 12, 23, 23, 1, 3, 'paint', skinPaint);
+  paintBox(v, 7, 11, 22, 22, 1, 3, 'paint', skinPaint);
+  for (const y of [26, 27]) {
+    v.set(4, y, 2, 'paint', tone(skin, 4, y, 2, 0.04));
+    v.set(14, y, 2, 'paint', tone(skin, 14, y, 2, 0.04));
+  }
+  v.set(CX, 27, 4, 'paint', tone(skinShade, CX, 27, 4, 0.03));
+
+  // Blond hair: sideburns, back, fringe and a swept-up quiff.
+  const hairAt = (x: number, y: number, z: number) => v.set(x, y, z, 'paint', tone(yellow, x, y, z, 0.07));
+  for (let y = 28; y <= 31; y++) {
+    for (let z = 1; z <= 3; z++) {
+      hairAt(5, y, z);
+      hairAt(13, y, z);
+    }
+  }
+  for (let y = 27; y <= 31; y++) {
+    for (let x = 5; x <= 13; x++) hairAt(x, y, 1);
+  }
+  const hairTop: Array<[number, number, number]> = [
+    [32, 5, 13],
+    [33, 5, 12],
+    [34, 6, 10],
+    [35, 7, 9],
+  ];
+  for (const [y, a, b] of hairTop) {
+    for (let x = a; x <= b; x++) {
+      for (let z = 1; z <= 3; z++) hairAt(x, y, z);
+    }
+  }
+  // A swept-up quiff that stands out in front of the forehead.
+  for (let x = 6; x <= 9; x++) hairAt(x, 33, 4);
+  for (let x = 7; x <= 9; x++) hairAt(x, 34, 4);
+
+  // Face on the front: eyes, brows and a wide toothy grin.
+  for (const x of [7, 11]) {
+    for (const y of [28, 29]) v.set(x, y, 3, 'rubber', ink);
+  }
+  for (const x of [6, 7, 11, 12]) v.set(x, 31, 3, 'rubber', ink);
+  for (const y of [24, 25]) {
+    v.set(6, y, 3, 'rubber', ink);
+    v.set(12, y, 3, 'rubber', ink);
+    for (let x = 7; x <= 11; x++) v.set(x, y, 3, 'paint', white);
+  }
+
+  const bp = finalize(
+    'zac',
+    'Zac',
+    'building',
+    'A giant smiling child figure in a blue jumpsuit with a yellow stripe and belt. The chest reads ZAC.',
+    0.72,
+    v.cells(),
+  );
+  bp.target = 0.7;
+  return bp;
+}
+
 export function buildingsExtra5(): Blueprint[] {
   return [
+    zacFigure(),
     heliosHouse(),
     airportControlTower(),
     aquarium(),
