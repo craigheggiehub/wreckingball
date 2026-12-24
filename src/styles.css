@@ -11519,3 +11519,25 @@ body.is-home .toast-stack {
 .settle-balance b.neg {
   color: #ff9c88;
 }
+
+/* ------------------------------------------------------------------ */
+/* Objects as buildings: a second card action                          */
+/* ------------------------------------------------------------------ */
+
+.bp-actions,
+.home-bp-actions {
+  display: grid;
+  gap: 6px;
+}
+
+.home-bp-action.alt {
+  border-color: rgba(88, 199, 175, 0.25);
+  background: rgba(88, 199, 175, 0.09);
+  color: #86e2ce;
+}
+
+.home-bp-action.alt:hover {
+  border-color: transparent;
+  background: linear-gradient(180deg, #7fe0cd, #57c7af);
+  color: #0d1b18;
+}

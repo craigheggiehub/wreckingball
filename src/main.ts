@@ -1983,12 +1983,20 @@ function cardHtml(bp: Blueprint): string {
   const isBuilding = bp.category === 'building';
   const isCurrent = isBuilding && currentBp?.id === bp.id;
   const height = (bp.size[1] * bp.unit).toFixed(1);
+  const big = asBigBuilding(bp);
+  const bigTitle = big ? `Loads ${bp.name} as the main structure: ${Math.round(big.unit / bp.unit)}× bigger, ${Math.round(big.size[1] * big.unit)} m tall.` : '';
   const tag = isCurrent ? 'ON SITE' : bp.custom ? 'CUSTOM' : bp.tags?.length ? tagLabel(bp.tags[0]).toUpperCase() : 'SOURCE';
   const actionLabel = isBuilding
     ? isCurrent
       ? `${ICONS.check}<span>On site — reload</span>`
       : `${ICONS.arrow}<span>Load building</span>`
     : `${ICONS.plus}<span>Place on site</span>`;
+  const actions = isBuilding
+    ? `<button class="bp-action${isCurrent ? ' current' : ' primary'}" type="button" data-use="${escapeHtml(bp.id)}">${actionLabel}</button>`
+    : `<div class="bp-actions">
+        <button class="bp-action secondary" type="button" data-use="${escapeHtml(bp.id)}">${actionLabel}</button>
+        ${big ? `<button class="bp-action primary" type="button" data-use-building="${escapeHtml(bp.id)}" title="${escapeHtml(bigTitle)}">${ICONS.arrow}<span>Load as building</span></button>` : ''}
+      </div>`;
   return `
     <article class="bp-card${isCurrent ? ' is-current' : ''}" data-card="${escapeHtml(bp.id)}">
       <div class="bp-thumb">
@@ -2004,7 +2012,7 @@ function cardHtml(bp: Blueprint): string {
         <div class="bp-meta"><span>${height} m tall</span><i></i><span>${bp.size[0]} × ${bp.size[2]} cells</span><i></i><span>${isBuilding ? 'Sectional' : 'Drag to move'}</span></div>
         ${bpTagsHtml(bp)}
         <p class="bp-desc">${escapeHtml(bp.description)}</p>
-        <button class="bp-action${isBuilding ? (isCurrent ? ' current' : ' primary') : ' secondary'}" type="button" data-use="${escapeHtml(bp.id)}">${actionLabel}</button>
+        ${actions}
       </div>
     </article>`;
 }
@@ -2143,6 +2151,8 @@ function homeBpCardHtml(bp: Blueprint): string {
   const isBuilding = bp.category === 'building';
   const isCurrent = isBuilding && currentBp?.id === bp.id;
   const height = (bp.size[1] * bp.unit).toFixed(1);
+  const big = asBigBuilding(bp);
+  const bigTitle = big ? `Loads ${bp.name} as the main structure: ${Math.round(big.unit / bp.unit)}× bigger, ${Math.round(big.size[1] * big.unit)} m tall.` : '';
   const tag = isCurrent ? 'ON SITE' : bp.custom ? 'CUSTOM' : isBuilding ? 'BUILDING' : bp.category === 'vehicle' ? 'VEHICLE' : 'OBJECT';
   const mats = bpMaterialsLine(bp);
   return `
@@ -2157,7 +2167,12 @@ function homeBpCardHtml(bp: Blueprint): string {
         <p>${escapeHtml(bp.description)}</p>
         <div class="home-bp-meta"><span>${bp.size[0]} × ${bp.size[2]} footprint</span><span>${escapeHtml(mats)}</span></div>
         ${bpTagsHtml(bp)}
-        <button class="home-bp-action" type="button" data-home-action="load" data-bp="${escapeHtml(bp.id)}"><span>${isBuilding ? 'Load building' : 'Place on lot'}</span>${ICONS.arrow}</button>
+        ${big
+          ? `<div class="home-bp-actions">
+              <button class="home-bp-action alt" type="button" data-home-action="load" data-bp="${escapeHtml(bp.id)}"><span>Place on lot</span>${ICONS.arrow}</button>
+              <button class="home-bp-action" type="button" data-home-action="load-big" data-bp="${escapeHtml(bp.id)}" title="${escapeHtml(bigTitle)}"><span>Load as building</span>${ICONS.arrow}</button>
+            </div>`
+          : `<button class="home-bp-action" type="button" data-home-action="load" data-bp="${escapeHtml(bp.id)}"><span>${isBuilding ? 'Load building' : 'Place on lot'}</span>${ICONS.arrow}</button>`}
       </div>
     </article>`;
 }
@@ -3038,6 +3053,13 @@ function bindHomeUi(): void {
         }
         closeDrawerOnMobile();
       }
+      return;
+    }
+    if (action === 'load-big') {
+      const bp = libraryMap.get(actionEl.dataset.bp ?? '');
+      if (!bp) return;
+      enterGame();
+      if (loadObjectAsBuilding(bp)) switchTab('building');
       return;
     }
     if (action === 'contract') {
@@ -4911,6 +4933,39 @@ function updateMissionHeader(bp: Blueprint): void {
   document.title = `${label} — Helios Blocks`;
 }
 
+/** Building size for an object loaded as the main site: at least 10 m tall, up to 8× bigger, and still on the pad. */
+const BIG_OBJECT_TARGET_H = 10;
+const BIG_OBJECT_MIN_SCALE = 4;
+const BIG_OBJECT_MAX_SCALE = 8;
+const BIG_OBJECT_MAX_W = 22;
+const BIG_OBJECT_MAX_D = 9.6;
+
+/** Scaled building copy of an object blueprint, or null when the blueprint is not an object. */
+function asBigBuilding(bp: Blueprint): Blueprint | null {
+  if (bp.category !== 'object') return null;
+  const w = bp.size[0] * bp.unit;
+  const h = bp.size[1] * bp.unit;
+  const d = bp.size[2] * bp.unit;
+  if (!(w > 0 && h > 0 && d > 0)) return null;
+  const scale = Math.min(
+    Math.max(BIG_OBJECT_TARGET_H / h, BIG_OBJECT_MIN_SCALE),
+    BIG_OBJECT_MAX_SCALE,
+    BIG_OBJECT_MAX_W / w,
+    BIG_OBJECT_MAX_D / d,
+  );
+  if (scale <= 1) return null;
+  return { ...bp, id: `${bp.id}-building`, category: 'building', unit: bp.unit * scale, custom: false };
+}
+
+/** Loads an object on the main site at building size instead of placing it as a small prop. */
+function loadObjectAsBuilding(bp: Blueprint): boolean {
+  const big = asBigBuilding(bp);
+  if (!big) return false;
+  loadMain(big);
+  showToast(`${bp.name} loaded as a building: ${Math.round(big.unit / bp.unit)}× bigger, ${Math.round(big.size[1] * big.unit)} m tall.`, 'success');
+  return true;
+}
+
 function loadMain(bp: Blueprint, silent = false, keepDaily = false): void {
   if (!game) return;
   if (!startingContract) {
@@ -6164,6 +6219,15 @@ function bindStaticUi(): void {
       renderCategory(bp.category);
       showToast(`Removed “${bp.name}” from your library.`, 'info');
       audio?.click();
+      return;
+    }
+    const bigUse = target.closest<HTMLElement>('[data-use-building]');
+    if (bigUse) {
+      const bp = libraryMap.get(bigUse.dataset.useBuilding ?? '');
+      if (!bp || !game) return;
+      audio?.unlock();
+      audio?.click();
+      loadObjectAsBuilding(bp);
       return;
     }
     const use = target.closest<HTMLElement>('[data-use]');
