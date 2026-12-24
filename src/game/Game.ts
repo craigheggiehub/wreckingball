@@ -379,6 +379,7 @@ export class Game {
   private tmpT = new THREE.Vector3();
 
   private currentBp: Blueprint | null = null;
+  private structureDensityScale = 1;
   private extras: ExtraItem[] = [];
   private nextExtraUid = 1;
   private targetBlocks: Block[] = [];
@@ -700,7 +701,7 @@ export class Game {
       const count = body.numColliders();
       for (let i = 0; i < count; i++) {
         const col = body.collider(i);
-        col.setDensity(this.densityFor(block.mat, p));
+        col.setDensity(this.densityFor(block.mat, p) * (block.role === 'structure' ? this.structureDensityScale : 1));
         col.setFriction(p.friction);
         col.setRestitution(p.restitution);
       }
@@ -837,6 +838,7 @@ export class Game {
     if (!this.ready) return;
     this.clearSceneContent();
     this.currentBp = bp;
+    this.structureDensityScale = bp.densityScale ?? 1;
 
     const u = bp.unit;
     const W = bp.size[0] * u;
@@ -1551,7 +1553,7 @@ export class Game {
     const body = this.world.createRigidBody(bodyDesc);
     const half = u * 0.5 - 0.0015;
     const colDesc = RAPIER.ColliderDesc.cuboid(half, half, half)
-      .setDensity(this.densityFor(cell.mat, physics))
+      .setDensity(this.densityFor(cell.mat, physics) * (role === 'structure' ? this.structureDensityScale : 1))
       .setFriction(physics.friction)
       .setRestitution(physics.restitution);
     this.world.createCollider(colDesc, body);
@@ -3367,6 +3369,21 @@ export class Game {
     return count;
   }
 
+  /** Releases fixed blocks near the wrecking ball. It measures to the block faces, so oversized blocks on a scaled-up structure still let go before the ball hits them. */
+  private activateNearBall(x: number, y: number, z: number, clearance: number): number {
+    const reach2 = (BALL_RADIUS + clearance) * (BALL_RADIUS + clearance);
+    let count = 0;
+    for (const b of this.inactive) {
+      const h = b.home;
+      const half = b.u * 0.5;
+      const dx = Math.max(Math.abs(h.x - x) - half, 0);
+      const dy = Math.max(Math.abs(h.y - y) - half, 0);
+      const dz = Math.max(Math.abs(h.z - z) - half, 0);
+      if (dx * dx + dy * dy + dz * dz <= reach2 && this.activateBlock(b, true)) count++;
+    }
+    return count;
+  }
+
   /** Moving debris releases fixed blocks just before it reaches them, so collapses spread naturally. */
   private propagateActivation(): void {
     if (!this.inactive.size) return;
@@ -3557,7 +3574,7 @@ export class Game {
       this.addShake(0.16 * strength);
       // Very hard hits punch a slightly wider hole and shove nearby active blocks outward from the contact point.
       if (drop > 9) {
-        this.activateNearPoint(p.x, p.y, p.z, BALL_RADIUS + 0.7 + Math.min(0.5, drop * 0.035));
+        this.activateNearBall(p.x, p.y, p.z, 0.7 + Math.min(0.5, drop * 0.035));
         const reach = 2.2;
         const reach2 = reach * reach;
         for (const block of this.blocks) {
@@ -3641,7 +3658,7 @@ export class Game {
       // Release fixed blocks in the ball's path before it reaches them.
       if (this.ballBody) {
         const bp = this.ballBody.translation();
-        this.activateNearPoint(bp.x, bp.y, bp.z, BALL_RADIUS + 0.85);
+        this.activateNearBall(bp.x, bp.y, bp.z, 0.85);
       }
       this.world.step();
       this.constrainBallToRope();

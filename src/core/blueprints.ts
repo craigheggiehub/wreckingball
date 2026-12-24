@@ -54,6 +54,8 @@ export interface Blueprint {
   custom?: boolean;
   target?: number;
   tags?: string[];
+  /** Block density multiplier (1 = normal). Scaled-up copies of objects keep the original block masses. */
+  densityScale?: number;
 }
 
 export const MAT_KEYS: MatKey[] = [

@@ -4954,7 +4954,9 @@ function asBigBuilding(bp: Blueprint): Blueprint | null {
     BIG_OBJECT_MAX_D / d,
   );
   if (scale <= 1) return null;
-  return { ...bp, id: `${bp.id}-building`, category: 'building', unit: bp.unit * scale, custom: false };
+  // Keep the original block masses so the wrecking ball breaks the big copy like a normal building.
+  const densityScale = 1 / (scale * scale * scale);
+  return { ...bp, id: `${bp.id}-building`, category: 'building', unit: bp.unit * scale, custom: false, densityScale };
 }
 
 /** Loads an object on the main site at building size instead of placing it as a small prop. */
