@@ -936,6 +936,82 @@ textarea:focus-visible,
   white-space: nowrap;
 }
 
+/* Tag filters */
+
+.tag-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 2px;
+}
+
+.tag-filters[hidden] {
+  display: none;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.035);
+  color: #b9c7d5;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.tag-chip b {
+  color: #7f94a8;
+  font-size: 9px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.tag-chip:hover {
+  border-color: rgba(255, 179, 71, 0.45);
+  color: #fff;
+}
+
+.tag-chip.is-active {
+  border-color: transparent;
+  background: linear-gradient(180deg, #ffc45d, #f3a035);
+  color: #1b1409;
+}
+
+.tag-chip.is-active b {
+  color: rgba(27, 20, 9, 0.68);
+}
+
+.bp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 8px;
+}
+
+.bp-tags span {
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 179, 71, 0.22);
+  border-radius: 6px;
+  background: rgba(255, 179, 71, 0.07);
+  color: #ffca83;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.home-tag-filters {
+  margin-top: 14px;
+}
+
 .cards {
   display: flex;
   flex-direction: column;

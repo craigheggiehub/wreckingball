@@ -14,6 +14,13 @@ import { objectsExtra4 } from './objects-extra-4';
 import { vehiclesExtra1 } from './vehicles-extra-1';
 import { vehiclesExtra2 } from './vehicles-extra-2';
 import { vehiclesExtra3 } from './vehicles-extra-3';
+import { buildingsExtra6 } from './buildings-extra-6';
+import { animalsExtra } from './animals';
+import { peopleExtra } from './people';
+import { charactersExtra } from './characters';
+import { toysExtra } from './toys';
+import { randomItemsExtra } from './random-items';
+import { autoTag } from './tags';
 
 export type Category = 'building' | 'object' | 'vehicle';
 
@@ -46,6 +53,7 @@ export interface Blueprint {
   size: [number, number, number];
   custom?: boolean;
   target?: number;
+  tags?: string[];
 }
 
 export const MAT_KEYS: MatKey[] = [
@@ -2110,6 +2118,7 @@ export const BUILTIN_BUILDINGS: Blueprint[] = [
   beaconOffices(),
   meridianSpire(),
   colossusArena(),
+  ...buildingsExtra6(),
   ...famousBuildings(),
   ...commonBuildings(),
   ...buildingsExtra1(),
@@ -2117,9 +2126,14 @@ export const BUILTIN_BUILDINGS: Blueprint[] = [
   ...buildingsExtra3(),
   ...buildingsExtra4(),
   ...buildingsExtra5(),
-].map(bulkUpBuilding);
+].map(bulkUpBuilding).map(autoTag);
 
 export const BUILTIN_OBJECTS: Blueprint[] = [
+  ...animalsExtra(),
+  ...peopleExtra(),
+  ...charactersExtra(),
+  ...toysExtra(),
+  ...randomItemsExtra(),
   timberCrates(),
   dumpster(),
   concreteBarrier(),
@@ -2140,7 +2154,7 @@ export const BUILTIN_OBJECTS: Blueprint[] = [
   ...objectsExtra2(),
   ...objectsExtra3(),
   ...objectsExtra4(),
-];
+].map(autoTag);
 
 export const BUILTIN_VEHICLES: Blueprint[] = [
   coralCoupe(),

@@ -19,6 +19,7 @@ import {
   type Category,
   type MatKey,
 } from './core/blueprints';
+import { CATEGORY_TAGS, tagHaystack, tagLabel } from './core/tags';
 import { SoundFX } from './core/audio';
 import { BUILD_MODES, getBuildMode, type BuildMode, type ModeId } from './core/modes';
 import {
@@ -756,8 +757,8 @@ let hubStatusFilter: 'all' | 'open' | 'locked' = 'all';
 type HomeCat = 'building' | 'object' | 'vehicle' | 'modes' | 'contracts';
 const HOME_PAGE = 12;
 const HOME_CATS: { id: HomeCat; label: string; placeholder: string }[] = [
-  { id: 'building', label: 'Buildings', placeholder: 'Search buildings by name, style or material…' },
-  { id: 'object', label: 'Objects', placeholder: 'Search objects and street props…' },
+  { id: 'building', label: 'Buildings', placeholder: 'Search buildings by name, tag or feature…' },
+  { id: 'object', label: 'Objects', placeholder: 'Search animals, toys, people and props…' },
   { id: 'vehicle', label: 'Vehicles', placeholder: 'Search vehicles…' },
   { id: 'modes', label: 'Block modes', placeholder: 'Search modes and themes…' },
   { id: 'contracts', label: 'Contracts', placeholder: 'Search contracts and clients…' },
@@ -765,6 +766,7 @@ const HOME_CATS: { id: HomeCat; label: string; placeholder: string }[] = [
 let homeOpen = true;
 let homeCat: HomeCat = 'building';
 let homeQuery = '';
+let homeTag = '';
 let homeLimit = HOME_PAGE;
 
 /* Helios House HQ: floor plan, workers, car park and lorries. */
@@ -1013,9 +1015,10 @@ root.innerHTML = /* html */ `
           <p class="lead">Every block is a real physics body. Load a structure onto the lot and bring it down.</p>
         </div>
         <div class="library-search">
-          <input type="search" id="search-building" data-search="building" placeholder="Search buildings by name or description" aria-label="Search buildings" autocomplete="off" spellcheck="false">
+          <input type="search" id="search-building" data-search="building" placeholder="Search by name, tag or description" aria-label="Search buildings" autocomplete="off" spellcheck="false">
           <span class="library-count" id="count-building" role="status"></span>
         </div>
+        <div class="tag-filters" id="tags-building" role="group" aria-label="Filter buildings by tag" hidden></div>
         <div class="cards" id="cards-building"></div>
       </section>
 
@@ -1026,9 +1029,10 @@ root.innerHTML = /* html */ `
           <p class="lead">Place objects on the pad to smash, blast, or use as barricades. Drag any placed object to move it to a new spot. They are built from blocks too.</p>
         </div>
         <div class="library-search">
-          <input type="search" id="search-object" data-search="object" placeholder="Search objects by name or description" aria-label="Search objects" autocomplete="off" spellcheck="false">
+          <input type="search" id="search-object" data-search="object" placeholder="Search by name, tag or description" aria-label="Search objects" autocomplete="off" spellcheck="false">
           <span class="library-count" id="count-object" role="status"></span>
         </div>
+        <div class="tag-filters" id="tags-object" role="group" aria-label="Filter objects by tag" hidden></div>
         <div class="cards" id="cards-object"></div>
       </section>
 
@@ -1039,9 +1043,10 @@ root.innerHTML = /* html */ `
           <p class="lead">Vehicles park on the street as stacks of blocks. Drag a placed vehicle to move it. Nothing on this site is indestructible.</p>
         </div>
         <div class="library-search">
-          <input type="search" id="search-vehicle" data-search="vehicle" placeholder="Search vehicles by name or description" aria-label="Search vehicles" autocomplete="off" spellcheck="false">
+          <input type="search" id="search-vehicle" data-search="vehicle" placeholder="Search by name, tag or description" aria-label="Search vehicles" autocomplete="off" spellcheck="false">
           <span class="library-count" id="count-vehicle" role="status"></span>
         </div>
+        <div class="tag-filters" id="tags-vehicle" role="group" aria-label="Filter vehicles by tag" hidden></div>
         <div class="cards" id="cards-vehicle"></div>
       </section>
 
@@ -1482,6 +1487,7 @@ let modalMode: 'help' | 'format' | 'reset' | null = null;
 let modalOpener: HTMLElement | null = null;
 let rigOpen = false;
 const libraryQuery: Record<Category, string> = { building: '', object: '', vehicle: '' };
+const libraryTag: Record<Category, string> = { building: '', object: '', vehicle: '' };
 let viewBeforeCab: ViewPreset = 'hero';
 let started = false;
 
@@ -1744,7 +1750,7 @@ function cardHtml(bp: Blueprint): string {
   const isBuilding = bp.category === 'building';
   const isCurrent = isBuilding && currentBp?.id === bp.id;
   const height = (bp.size[1] * bp.unit).toFixed(1);
-  const tag = isCurrent ? 'ON SITE' : bp.custom ? 'CUSTOM' : 'SOURCE';
+  const tag = isCurrent ? 'ON SITE' : bp.custom ? 'CUSTOM' : bp.tags?.length ? tagLabel(bp.tags[0]).toUpperCase() : 'SOURCE';
   const actionLabel = isBuilding
     ? isCurrent
       ? `${ICONS.check}<span>On site — reload</span>`
@@ -1763,6 +1769,7 @@ function cardHtml(bp: Blueprint): string {
           ${bp.custom ? `<button class="mini-icon" type="button" data-delete="${escapeHtml(bp.id)}" title="Remove custom blueprint" aria-label="Remove ${escapeHtml(bp.name)}">${ICONS.trash}</button>` : ''}
         </div>
         <div class="bp-meta"><span>${height} m tall</span><i></i><span>${bp.size[0]} × ${bp.size[2]} cells</span><i></i><span>${isBuilding ? 'Sectional' : 'Drag to move'}</span></div>
+        ${bpTagsHtml(bp)}
         <p class="bp-desc">${escapeHtml(bp.description)}</p>
         <button class="bp-action${isBuilding ? (isCurrent ? ' current' : ' primary') : ' secondary'}" type="button" data-use="${escapeHtml(bp.id)}">${actionLabel}</button>
       </div>
@@ -1871,6 +1878,12 @@ function bpMaterialsLine(bp: Blueprint): string {
     .join(' · ') || 'mixed blocks';
 }
 
+function bpTagsHtml(bp: Blueprint): string {
+  const tags = bp.tags ?? [];
+  if (!tags.length) return '';
+  return `<div class="bp-tags">${tags.slice(0, 4).map((t) => `<span>${escapeHtml(tagLabel(t))}</span>`).join('')}</div>`;
+}
+
 function homeEmptyHtml(): string {
   return `<div class="home-empty"><b>No matches.</b><span>Try a different word or clear the search.</span></div>`;
 }
@@ -1910,6 +1923,7 @@ function homeBpCardHtml(bp: Blueprint): string {
         <div class="home-bp-title"><h3>${escapeHtml(bp.name)}</h3><span>${height} m</span></div>
         <p>${escapeHtml(bp.description)}</p>
         <div class="home-bp-meta"><span>${bp.size[0]} × ${bp.size[2]} footprint</span><span>${escapeHtml(mats)}</span></div>
+        ${bpTagsHtml(bp)}
         <button class="home-bp-action" type="button" data-home-action="load" data-bp="${escapeHtml(bp.id)}"><span>${isBuilding ? 'Load building' : 'Place on lot'}</span>${ICONS.arrow}</button>
       </div>
     </article>`;
@@ -2157,10 +2171,11 @@ function renderHomeShell(): void {
         <div class="home-cat-bar">
           <div class="home-cat-tabs" id="homeCatTabs" role="tablist" aria-label="Catalogue categories"></div>
           <div class="home-cat-tools">
-            <input type="search" id="homeSearch" placeholder="Search buildings by name, style or material…" aria-label="Search catalogue" autocomplete="off" spellcheck="false" />
+            <input type="search" id="homeSearch" placeholder="Search buildings by name, tag or feature…" aria-label="Search catalogue" autocomplete="off" spellcheck="false" />
             <span id="homeCatCount"></span>
           </div>
         </div>
+        <div class="tag-filters home-tag-filters" id="homeTagFilters" role="group" aria-label="Filter catalogue by tag" hidden></div>
         <div class="home-cat-grid" id="homeCatGrid"></div>
         <div class="home-cat-more-row"><button class="home-more-btn" id="homeMore" type="button" hidden>Show more</button></div>
       </div>
@@ -2216,6 +2231,8 @@ function renderHomeCatalogue(): void {
   if (search && search.placeholder !== meta.placeholder) search.placeholder = meta.placeholder;
   const q = homeQuery.trim().toLowerCase();
   grid.className = `home-cat-grid is-${homeCat}`;
+  const tagHost = document.getElementById('homeTagFilters');
+  if (tagHost) tagHost.hidden = true;
 
   if (homeCat === 'modes') {
     const items = BUILD_MODES.filter((m) => !q || `${m.name} ${m.kind} ${m.description} ${m.traits.weight} ${m.traits.bounce} ${m.traits.grip}`.toLowerCase().includes(q));
@@ -2233,14 +2250,16 @@ function renderHomeCatalogue(): void {
     return;
   }
 
+  if (tagHost) renderChips(tagHost, homeCat, homeTag, 'data-home-tag', '', (next) => (homeTag = next));
   const all = library.filter((bp) => bp.category === homeCat);
+  const byTag = homeTag ? all.filter((bp) => bp.tags?.includes(homeTag)) : all;
   const items = q
-    ? all.filter((bp) => `${bp.name} ${bp.description} ${bp.id} ${bpMaterialsLine(bp)}`.toLowerCase().includes(q))
-    : all;
+    ? byTag.filter((bp) => `${tagHaystack(bp)} ${bpMaterialsLine(bp)}`.toLowerCase().includes(q))
+    : byTag;
   const shown = items.slice(0, homeLimit);
   const noun = homeCat === 'object' ? 'objects' : homeCat === 'vehicle' ? 'vehicles' : 'buildings';
   grid.innerHTML = shown.length ? shown.map(homeBpCardHtml).join('') : homeEmptyHtml();
-  if (countEl) countEl.textContent = queryCountLabel(shown.length, items.length, all.length, noun, Boolean(q));
+  if (countEl) countEl.textContent = queryCountLabel(shown.length, items.length, all.length, noun, Boolean(q) || Boolean(homeTag));
   if (more) {
     const remaining = items.length - shown.length;
     more.hidden = remaining <= 0;
@@ -2703,10 +2722,18 @@ function bindHomeUi(): void {
       startHubJob(hubJobBtn.dataset.hubJob ?? '');
       return;
     }
+    const tagBtn = target.closest<HTMLElement>('[data-home-tag]');
+    if (tagBtn) {
+      homeTag = tagBtn.dataset.homeTag ?? '';
+      homeLimit = HOME_PAGE;
+      renderHomeCatalogue();
+      return;
+    }
     const tabBtn = target.closest<HTMLElement>('[data-home-cat]');
     if (tabBtn) {
       homeCat = (tabBtn.dataset.homeCat as HomeCat) ?? 'building';
       homeQuery = '';
+      homeTag = '';
       homeLimit = HOME_PAGE;
       const input = document.getElementById('homeSearch') as HTMLInputElement | null;
       if (input) input.value = '';
@@ -2815,16 +2842,70 @@ function bindHomeUi(): void {
   });
 }
 
+function categoryTagList(category: Category): Array<{ id: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const bp of library) {
+    if (bp.category !== category) continue;
+    for (const tag of bp.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  const order = CATEGORY_TAGS[category] ?? [];
+  const rank = (id: string): number => {
+    const i = order.indexOf(id);
+    return i < 0 ? order.length : i;
+  };
+  return Array.from(counts, ([id, count]) => ({ id, count })).sort(
+    (a, b) => rank(a.id) - rank(b.id) || b.count - a.count || a.id.localeCompare(b.id),
+  );
+}
+
+function tagChipHtml(label: string, count: number | null, active: boolean, attrs: string): string {
+  const num = count === null ? '' : ` <b>${count}</b>`;
+  return `<button class="tag-chip${active ? ' is-active' : ''}" type="button" ${attrs} aria-pressed="${active}">${escapeHtml(label)}${num}</button>`;
+}
+
+/** Fills a chip row with All plus every tag in the category. Clears a stale filter. */
+function renderChips(
+  host: HTMLElement,
+  category: Category,
+  active: string,
+  attr: 'data-tag' | 'data-home-tag',
+  extraAttrs: string,
+  clear: (next: string) => void,
+): void {
+  const tags = categoryTagList(category);
+  if (active && !tags.some((t) => t.id === active)) {
+    clear('');
+    active = '';
+  }
+  if (!tags.length) {
+    host.innerHTML = '';
+    host.hidden = true;
+    return;
+  }
+  host.hidden = false;
+  host.innerHTML = [
+    tagChipHtml('All', null, !active, `${attr}="" ${extraAttrs}`),
+    ...tags.map((t) => tagChipHtml(tagLabel(t.id), t.count, active === t.id, `${attr}="${escapeHtml(t.id)}" ${extraAttrs}`)),
+  ].join('');
+}
+
+function renderTagFilters(category: Category): void {
+  const host = document.getElementById(`tags-${category}`);
+  if (!host) return;
+  renderChips(host, category, libraryTag[category], 'data-tag', `data-tag-cat="${category}"`, (next) => (libraryTag[category] = next));
+}
+
 function renderCategory(category: Category): void {
   const container = document.getElementById(`cards-${category}`);
   if (!container) return;
+  renderTagFilters(category);
   const all = library.filter((bp) => bp.category === category);
+  const tag = libraryTag[category];
+  const byTag = tag ? all.filter((bp) => bp.tags?.includes(tag)) : all;
   const query = libraryQuery[category].trim().toLowerCase();
-  const items = query
-    ? all.filter((bp) => `${bp.name} ${bp.description} ${bp.id}`.toLowerCase().includes(query))
-    : all;
+  const items = query ? byTag.filter((bp) => tagHaystack(bp).includes(query)) : byTag;
   const count = document.getElementById(`count-${category}`);
-  if (count) count.textContent = query ? `${items.length} of ${all.length}` : `${all.length} items`;
+  if (count) count.textContent = query || tag ? `${items.length} of ${all.length}` : `${all.length} items`;
   container.innerHTML = items.length
     ? items.map(cardHtml).join('')
     : `<div class="cards-empty"><b>No matches.</b><span>Try a different word or clear the search.</span></div>`;
@@ -5582,6 +5663,15 @@ function bindStaticUi(): void {
   // Blueprint cards (event delegation).
   el('#studioBody').addEventListener('click', (e) => {
     const target = e.target as Element;
+    const chip = target.closest<HTMLElement>('[data-tag-cat]');
+    if (chip) {
+      const category = chip.dataset.tagCat as Category;
+      if (!(category in libraryTag)) return;
+      libraryTag[category] = chip.dataset.tag ?? '';
+      audio?.click();
+      renderCategory(category);
+      return;
+    }
     const del = target.closest<HTMLElement>('[data-delete]');
     if (del) {
       e.stopPropagation();
@@ -6112,10 +6202,21 @@ async function boot(): Promise<void> {
         category: (cat: string) => {
           homeCat = cat as HomeCat;
           homeQuery = '';
+          homeTag = '';
           homeLimit = HOME_PAGE;
           renderHomeTabs();
           renderHomeCatalogue();
         },
+        tag: (tag: string) => {
+          homeTag = tag;
+          homeLimit = HOME_PAGE;
+          renderHomeCatalogue();
+          return homeTag;
+        },
+        catalogue: () =>
+          library
+            .filter((bp) => !bp.custom)
+            .map((bp) => ({ id: bp.id, name: bp.name, category: bp.category, tags: bp.tags ?? [], unit: bp.unit, cells: bp.cells.length, size: bp.size })),
         search: (query: string) => {
           homeQuery = query;
           homeLimit = HOME_PAGE;

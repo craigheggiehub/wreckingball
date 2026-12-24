@@ -9,6 +9,7 @@ import {
   paintBox,
   type Blueprint,
 } from './blueprints';
+import { tagged } from './tags';
 
 /* Extra civic, leisure and landmark buildings. */
 
@@ -1918,13 +1919,17 @@ function zacFigure(): Blueprint {
     for (let x = 7; x <= 11; x++) v.set(x, y, 3, 'paint', white);
   }
 
-  const bp = finalize(
-    'zac',
-    'Zac',
-    'building',
-    'A giant smiling child figure in a blue jumpsuit with a yellow stripe and belt. The chest reads ZAC.',
-    0.72,
-    v.cells(),
+  const bp = tagged(
+    finalize(
+      'zac',
+      'Zac',
+      'building',
+      'A giant smiling child figure in a blue jumpsuit with a yellow stripe and belt. The chest reads ZAC.',
+      0.72,
+      v.cells(),
+    ),
+    'fun',
+    'toy',
   );
   bp.target = 0.7;
   return bp;
