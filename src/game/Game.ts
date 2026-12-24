@@ -72,6 +72,8 @@ export interface GameCallbacks {
   onWeaponsChanged?: (ammo: WeaponAmmo) => void;
   onXrayChange?: (on: boolean) => void;
   onDebrisEscaped?: (count: number) => void;
+  /** The site clean-up crew swept a stray block into the skip. */
+  onCleanupCleared?: (cleared: number) => void;
   /** CSS pixels the phone HUD covers at each viewport edge; framed shots stay in the open part. */
   hudInsets?: () => HudInsets;
 }
@@ -97,6 +99,8 @@ interface Block {
   /** False while the block is still a fixed, unhit part of the scene. */
   active: boolean;
   collapsed: boolean;
+  /** True after the clean-up crew has swept this block away. */
+  removed?: boolean;
   lastDust: number;
   bombCount: number;
 }
@@ -125,6 +129,18 @@ interface ExtraItem {
   /** Current ground position. The player can drag the item to a new spot. */
   x: number;
   z: number;
+}
+
+interface CleanupWorker {
+  group: THREE.Group;
+  homeX: number;
+  homeZ: number;
+  x: number;
+  z: number;
+  phase: number;
+  state: 'idle' | 'to' | 'clear' | 'back';
+  targetId: number;
+  timer: number;
 }
 
 interface PendingBlast {
@@ -349,6 +365,12 @@ export class Game {
   /** escaped maps each block that left the containment area to the farthest metres it has been outside. */
   private containment = { active: false, escaped: new Map<number, number>(), count: 0 };
   private containmentRoot: THREE.Group | null = null;
+  // Clean-up crew: hi-vis workers that sweep escaped debris off the street into a skip.
+  private blockById = new Map<number, Block>();
+  private cleanupRoot: THREE.Group | null = null;
+  private cleanupWorkers: CleanupWorker[] = [];
+  private cleanupCleared = 0;
+  private cleanupSeenAt = new Map<number, number>();
   private dummy = new THREE.Object3D();
   private tmpColor = new THREE.Color();
   private tmpV = new THREE.Vector3();
@@ -363,7 +385,7 @@ export class Game {
   private columns = new Map<string, Block[]>();
   private inactive = new Set<Block>();
   private groupSeq = 0;
-  private objective = { total: 0, collapsed: 0, target: 0.6 };
+  private objective = { total: 0, collapsed: 0, target: 0.85 };
   private lastPercent = -1;
   private lastCheck = 0;
   private runStart = 0;
@@ -581,6 +603,7 @@ export class Game {
     this.initBombAssets();
     this.initHighlights();
     this.initContainmentMarker();
+    this.initCleanupCrew();
     this.bindPointerEvents();
     this.handleResize();
     this.resizeObs.observe(this.canvas);
@@ -758,13 +781,16 @@ export class Game {
     this.containment.active = active;
     this.containment.escaped.clear();
     this.containment.count = 0;
+    this.cleanupCleared = 0;
+    this.cleanupSeenAt.clear();
+    this.resetCleanupWorkers();
     if (this.containmentRoot) this.containmentRoot.visible = active;
   }
 
-  getContainmentState(): { active: boolean; escaped: number; escapeDistance: number } {
+  getContainmentState(): { active: boolean; escaped: number; escapeDistance: number; cleared: number } {
     let escapeDistance = 0;
     for (const metres of this.containment.escaped.values()) escapeDistance += metres;
-    return { active: this.containment.active, escaped: this.containment.count, escapeDistance };
+    return { active: this.containment.active, escaped: this.containment.count, escapeDistance, cleared: this.cleanupCleared };
   }
 
   /** Count of structure blocks by blueprint material, used by the X-ray hit guide. */
@@ -1488,6 +1514,7 @@ export class Game {
       mode: this.mode.id,
       xray: this.xray,
       containment: this.getContainmentState(),
+      cleanup: { cleared: this.cleanupCleared, workers: this.cleanupWorkers.map((w) => w.state) },
       scale: { surroundings: this.sizeScale, height: this.structInfo.height, width: this.structInfo.width, top: this.structInfo.top, anchorX: this.structInfo.anchorX, jibY: this.jibY },
       weapons: { ...this.ammo },
       projectiles: this.projectiles.length,
@@ -1572,6 +1599,7 @@ export class Game {
     batch.mesh.setMatrixAt(index, this.dummy.matrix);
     batch.mesh.instanceMatrix.needsUpdate = true;
     this.blocks.push(block);
+    this.blockById.set(block.id, block);
     return block;
   }
 
@@ -1646,8 +1674,12 @@ export class Game {
     this.targetBlocks = [];
     this.columns.clear();
     this.inactive.clear();
+    this.blockById.clear();
     this.containment.escaped.clear();
     this.containment.count = 0;
+    this.cleanupCleared = 0;
+    this.cleanupSeenAt.clear();
+    this.resetCleanupWorkers();
     this.acc = 0;
     for (const key of MAT_KEYS) {
       const batch = this.batches[key];
@@ -1665,7 +1697,7 @@ export class Game {
     }
     this.fx.clear();
     this.shake = 0;
-    this.objective = { total: 0, collapsed: 0, target: 0.6 };
+    this.objective = { total: 0, collapsed: 0, target: 0.85 };
   }
 
   private pickBlock(clientX: number, clientY: number): { block: Block; point: THREE.Vector3 } | null {
@@ -1676,7 +1708,7 @@ export class Game {
       const batch = this.meshToBatch.get(hit.object.uuid);
       if (!batch) continue;
       const block = batch.blocks[hit.instanceId];
-      if (block) return { block, point: hit.point.clone() };
+      if (block && !block.removed) return { block, point: hit.point.clone() };
     }
     return null;
   }
@@ -3118,12 +3150,185 @@ export class Game {
   }
 
   /* ------------------------------------------------------------------ */
+  /* Clean-up crew: visible workers that sweep escaped debris away        */
+  /* ------------------------------------------------------------------ */
+
+  /** Builds the hi-vis clean-up crew and their skip at the front of the site. */
+  private initCleanupCrew(): void {
+    const root = new THREE.Group();
+    root.name = 'cleanup-crew';
+    const box = (parent: THREE.Group, w: number, h: number, d: number, color: string, x: number, y: number, z: number, rough = 0.72): void => {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0.05 }),
+      );
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+    };
+    const buildWorker = (vest: string, hat: string): THREE.Group => {
+      const w = new THREE.Group();
+      // Legs, hi-vis vest with reflective band, arms, head and hard hat.
+      box(w, 0.2, 0.62, 0.22, '#26303b', -0.14, 0.35, 0);
+      box(w, 0.2, 0.62, 0.22, '#26303b', 0.14, 0.35, 0);
+      box(w, 0.56, 0.66, 0.34, vest, 0, 0.98, 0);
+      box(w, 0.58, 0.11, 0.36, '#f3f1ea', 0, 1.0, 0, 0.5);
+      box(w, 0.16, 0.56, 0.2, vest, -0.36, 0.96, 0);
+      box(w, 0.16, 0.56, 0.2, vest, 0.36, 0.96, 0);
+      box(w, 0.34, 0.32, 0.32, '#e3b184', 0, 1.5, 0);
+      box(w, 0.44, 0.1, 0.42, hat, 0, 1.7, 0);
+      box(w, 0.3, 0.14, 0.3, hat, 0, 1.8, 0);
+      w.scale.setScalar(0.92);
+      return w;
+    };
+    // Skip bin on the kerb beside the street.
+    const skip = new THREE.Group();
+    skip.position.set(12.4, 0, 7.5);
+    box(skip, 2.4, 0.18, 1.5, '#3a424b', 0, 0.18, 0, 0.6);
+    box(skip, 0.12, 0.86, 1.5, '#f2b632', -1.14, 0.68, 0);
+    box(skip, 0.12, 0.86, 1.5, '#f2b632', 1.14, 0.68, 0);
+    box(skip, 2.4, 0.86, 0.12, '#f2b632', 0, 0.68, -0.69);
+    box(skip, 2.4, 0.86, 0.12, '#f2b632', 0, 0.68, 0.69);
+    box(skip, 2.44, 0.1, 1.54, '#e2574c', 0, 1.1, 0);
+    box(skip, 0.3, 0.5, 1.52, '#23272c', -0.8, 0.5, 0);
+    box(skip, 0.3, 0.5, 1.52, '#23272c', 0.8, 0.5, 0);
+    root.add(skip);
+    const homes: Array<[number, number, string]> = [
+      [7.6, 7.0, '#ff9b3d'],
+      [9.3, 7.6, '#ffc247'],
+    ];
+    for (const [hx, hz, vest] of homes) {
+      const group = buildWorker(vest, '#f7f1e3');
+      group.position.set(hx, 0, hz);
+      root.add(group);
+      this.cleanupWorkers.push({ group, homeX: hx, homeZ: hz, x: hx, z: hz, phase: hx, state: 'idle', targetId: 0, timer: 0 });
+    }
+    this.cleanupRoot = root;
+    this.scene.add(root);
+  }
+
+  private resetCleanupWorkers(): void {
+    for (const w of this.cleanupWorkers) {
+      w.state = 'idle';
+      w.targetId = 0;
+      w.timer = 0;
+      w.x = w.homeX;
+      w.z = w.homeZ;
+      w.group.position.set(w.homeX, 0, w.homeZ);
+      w.group.rotation.y = 0;
+    }
+  }
+
+  /** Parks a swept block out of sight and out of the physics sim. */
+  private removeBlock(block: Block): void {
+    block.removed = true;
+    block.active = false;
+    this.inactive.delete(block);
+    this.dummy.position.set(0, -500, 0);
+    this.dummy.quaternion.identity();
+    this.dummy.scale.setScalar(0.0001);
+    this.dummy.updateMatrix();
+    block.batch.mesh.setMatrixAt(block.index, this.dummy.matrix);
+    block.batch.mesh.instanceMatrix.needsUpdate = true;
+    block.batch.mesh.boundingSphere = null;
+    block.body.setTranslation({ x: 0, y: -500, z: 0 }, false);
+    block.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+    block.body.sleep();
+  }
+
+  /** Walks the clean-up crew to escaped blocks that have settled and sweeps them into the skip. */
+  private updateCleanup(nowMs: number, dt: number): void {
+    if (!this.cleanupRoot || !this.cleanupWorkers.length) return;
+    if (this.containment.active) {
+      for (const id of this.containment.escaped.keys()) {
+        const block = this.blockById.get(id);
+        if (!block || block.removed) continue;
+        if (!this.cleanupSeenAt.has(id)) this.cleanupSeenAt.set(id, nowMs);
+      }
+    } else if (this.cleanupSeenAt.size) {
+      this.cleanupSeenAt.clear();
+    }
+    const claimed = new Set<number>();
+    for (const w of this.cleanupWorkers) if (w.targetId) claimed.add(w.targetId);
+    for (const w of this.cleanupWorkers) {
+      if (w.state === 'idle') {
+        if (!this.containment.active) continue;
+        for (const [id, seen] of this.cleanupSeenAt) {
+          if (claimed.has(id) || nowMs - seen < 2600) continue;
+          const block = this.blockById.get(id);
+          if (!block || block.removed) continue;
+          const v = block.body.linvel();
+          if (Math.hypot(v.x, v.y, v.z) > 1.5) continue;
+          w.state = 'to';
+          w.targetId = id;
+          w.timer = 0;
+          claimed.add(id);
+          break;
+        }
+        continue;
+      }
+      if (w.state === 'to' || w.state === 'back') {
+        let tx = w.homeX;
+        let tz = w.homeZ;
+        if (w.state === 'to') {
+          const block = this.blockById.get(w.targetId);
+          if (!block || block.removed) {
+            w.state = 'back';
+            w.targetId = 0;
+          } else {
+            const t = block.body.translation();
+            tx = t.x;
+            tz = t.z;
+          }
+        }
+        const dx = tx - w.x;
+        const dz = tz - w.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < (w.state === 'to' ? 1.1 : 0.3)) {
+          if (w.state === 'to') {
+            w.state = 'clear';
+            w.timer = 0.65;
+          } else {
+            w.state = 'idle';
+            w.targetId = 0;
+          }
+        } else {
+          const step = Math.min(dist, 6.2 * dt);
+          w.x += (dx / dist) * step;
+          w.z += (dz / dist) * step;
+          w.group.rotation.y = Math.atan2(dx, dz);
+        }
+      } else if (w.state === 'clear') {
+        w.timer -= dt;
+        if (w.timer <= 0) {
+          const block = this.blockById.get(w.targetId);
+          if (block && !block.removed) {
+            const t = block.body.translation();
+            this.fx.dustPuff(new THREE.Vector3(t.x, Math.max(0.3, t.y), t.z), 3, 0.8, 0.7);
+            this.removeBlock(block);
+            this.cleanupCleared++;
+            this.cleanupSeenAt.delete(block.id);
+            this.callbacks.onCleanupCleared?.(this.cleanupCleared);
+          }
+          w.state = 'back';
+          w.targetId = 0;
+        }
+      }
+      const walking = w.state === 'to' || w.state === 'back';
+      const gy = groundYAt(w.x, w.z);
+      w.group.position.set(w.x, gy + (walking ? Math.abs(Math.sin(nowMs * 0.011 + w.phase)) * 0.07 : 0), w.z);
+      if (w.state === 'idle') w.group.rotation.y = 0;
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Simulation helpers                                                  */
   /* ------------------------------------------------------------------ */
 
   /** Breaks the adhesive on one block and on the blocks stacked directly above it in the same column. Unsupported offshoots stay glued until something hits them. */
   private activateBlock(block: Block, activateAbove = true): boolean {
-    if (block.active) return false;
+    if (block.removed || block.active) return false;
     block.active = true;
     this.inactive.delete(block);
     block.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
@@ -3223,6 +3428,7 @@ export class Game {
     this.lastCheck = nowMs;
     let collapsed = 0;
     for (const b of this.targetBlocks) {
+      if (b.removed) continue;
       if (b.collapsed) {
         collapsed++;
         continue;
@@ -3245,7 +3451,7 @@ export class Game {
       let newlyEscaped = 0;
       let movedFarther = false;
       for (const b of this.targetBlocks) {
-        if (!b.active) continue;
+        if (!b.active || b.removed) continue;
         const t = b.body.translation();
         // Horizontal distance past the containment line (0 while inside the area).
         const outside = Math.max(CONTAINMENT.minX - t.x, t.x - CONTAINMENT.maxX, CONTAINMENT.minZ - t.z, t.z - CONTAINMENT.maxZ, 0);
@@ -3290,7 +3496,7 @@ export class Game {
     let fast = 0;
     let puffs = 0;
     for (const b of this.blocks) {
-      if (!b.active || b.body.isSleeping()) continue;
+      if (!b.active || b.removed || b.body.isSleeping()) continue;
       const v = b.body.linvel();
       const w = b.body.angvel();
       const sp = Math.hypot(v.x, v.y, v.z);
@@ -3448,6 +3654,7 @@ export class Game {
 
     if (this.pendingBlasts.length) this.processPendingBlasts(dt);
     this.updateProjectiles(dt);
+    this.updateCleanup(nowMs, dt);
 
     // Sync instanced blocks.
     const dirty = new Set<Batch>();

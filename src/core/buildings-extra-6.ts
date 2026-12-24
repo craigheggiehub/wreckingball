@@ -514,9 +514,10 @@ function playCastle(): Blueprint {
   for (let x = 5; x <= 7; x++) for (let z = 4; z <= 6; z++) v.set(x, 15, z, 'roof', tone('#3e7fc1', x, 15, z, 0.05));
   for (let y = 16; y <= 17; y++) v.set(6, y, 5, 'roof', tone('#3e7fc1', 6, y, 5, 0.05));
   return tagged(
-    finalize('play-castle', 'Play Castle', 'building', 'A toy play castle with four coloured turrets, an arched gate and a tall central keep.', 0.5, v.cells()),
+    finalize('play-castle', 'Play Castle', 'building',     'A toy play castle with four coloured turrets, an arched gate and a tall central keep.', 0.5, v.cells()),
     'fun',
     'landmark',
+    'toy',
   );
 }
 

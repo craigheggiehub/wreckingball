@@ -2177,15 +2177,8 @@ export const BUILTIN_LIBRARY: Blueprint[] = [
 ];
 
 export function defaultTargetFor(bp: Blueprint): number {
-  if (bp.target) return bp.target;
-  switch (bp.category) {
-    case 'building':
-      return 0.6;
-    case 'vehicle':
-      return 0.75;
-    case 'object':
-      return 0.6;
-  }
+  // Every site must reach 85% demolition progress before the job counts as done.
+  return Math.max(0.85, bp.target ?? 0);
 }
 
 /* ------------------------------------------------------------------ */

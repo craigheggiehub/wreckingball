@@ -11107,3 +11107,415 @@ body.is-home .toast-stack {
     font-size: 11px;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Career world: finance board, offers, crew, clean-up and vehicles    */
+/* ------------------------------------------------------------------ */
+
+.hub-finance {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(16, 27, 38, 0.9), rgba(10, 18, 26, 0.9));
+}
+
+.hub-fin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hub-risk {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 99px;
+  font-size: 7.5px;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+}
+
+.hub-risk.tone-good {
+  border-color: rgba(120, 220, 170, 0.4);
+  background: rgba(88, 199, 140, 0.14);
+  color: #9ae6c0;
+}
+
+.hub-risk.tone-watch {
+  border-color: rgba(255, 196, 92, 0.4);
+  background: rgba(255, 179, 71, 0.14);
+  color: #ffd08c;
+}
+
+.hub-risk.tone-bad {
+  border-color: rgba(255, 120, 110, 0.45);
+  background: rgba(226, 87, 76, 0.16);
+  color: #ffaaa2;
+}
+
+.hub-fin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.company-panel .hub-fin-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.hub-fin-grid div {
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.hub-fin-grid small {
+  display: block;
+  color: #8fa3b6;
+  font-size: 7px;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+}
+
+.hub-fin-grid b {
+  display: block;
+  margin-top: 2px;
+  color: #f7f2e8;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hub-fin-grid b.pos { color: #9ae6c0; }
+.hub-fin-grid b.neg { color: #ffaaa2; }
+
+.hub-fin-note {
+  margin: 7px 0 0;
+  color: #9db0c2;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.hub-offer-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 99px;
+  font-size: 7px;
+  font-style: normal;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  vertical-align: middle;
+}
+
+.hub-offer-badge.offer-gold {
+  border-color: rgba(255, 212, 120, 0.5);
+  background: rgba(255, 196, 92, 0.18);
+  color: #ffd88f;
+}
+
+.hub-offer-badge.offer-fair {
+  border-color: rgba(170, 200, 225, 0.32);
+  background: rgba(150, 190, 220, 0.12);
+  color: #c8d9e8;
+}
+
+.hub-offer-badge.offer-risky {
+  border-color: rgba(255, 120, 110, 0.5);
+  background: rgba(226, 87, 76, 0.18);
+  color: #ffaaa2;
+}
+
+.job-chip.offer-gold,
+.job-chip.clause.good {
+  border-color: rgba(255, 212, 120, 0.4);
+  background: rgba(255, 196, 92, 0.12);
+  color: #ffd88f;
+}
+
+.job-chip.offer-risky,
+.job-chip.clause.bad {
+  border-color: rgba(255, 120, 110, 0.4);
+  background: rgba(226, 87, 76, 0.12);
+  color: #ffaaa2;
+}
+
+.job-chip.offer-fair {
+  border-color: rgba(170, 200, 225, 0.3);
+  background: rgba(150, 190, 220, 0.1);
+  color: #c8d9e8;
+}
+
+.job-chip.street {
+  border-color: rgba(120, 220, 200, 0.4);
+  background: rgba(88, 199, 175, 0.12);
+  color: #9ae6d5;
+}
+
+.hub-job.offer-risky {
+  border-left: 2px solid rgba(226, 87, 76, 0.65);
+}
+
+.hub-job.offer-gold {
+  border-left: 2px solid rgba(255, 196, 92, 0.7);
+}
+
+/* Crew and vehicles in the Career Path */
+
+.career-team {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.career-team-head {
+  display: block;
+  color: #ffbe7e;
+  font-size: 7.5px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+
+.career-team ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.career-team-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.career-team-row.is-owned {
+  border-color: rgba(154, 230, 213, 0.22);
+  background: rgba(88, 199, 175, 0.05);
+}
+
+.career-team-row div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.career-team-row b {
+  display: block;
+  color: #eef3f8;
+  font-size: 9.5px;
+  font-weight: 680;
+}
+
+.career-team-row small {
+  display: block;
+  color: #8fa3b6;
+  font-size: 8px;
+  line-height: 1.3;
+}
+
+.career-team-row em {
+  flex: 0 0 auto;
+  color: #9db0c2;
+  font-size: 7.5px;
+  font-style: normal;
+  font-weight: 700;
+  text-align: right;
+}
+
+.career-team-row.is-owned em {
+  color: #9ae6d5;
+}
+
+.career-team-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 14px;
+  border-radius: 3px 3px 1px 1px;
+  background: #8fa3b6;
+  box-shadow: inset 0 -4px 0 #26303b;
+}
+
+.career-team-dot.cleanup { background: #ff8a3d; }
+.career-team-dot.crew { background: #f5b53f; }
+.career-team-dot.vehicle { background: #58c7af; }
+
+/* Clean-up crew and skip in the HQ yard */
+
+.hub-yard-cleanup {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 30px;
+  padding: 4px 10px 0;
+  overflow: hidden;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: linear-gradient(180deg, #4a525a 0%, #3c444c 55%, #2b3239 100%);
+}
+
+.hub-cleaner {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  width: 8px;
+  height: 16px;
+  border-radius: 3px 3px 1px 1px;
+  background: linear-gradient(180deg, #ff8a3d 0 55%, #ffd27a 55% 75%, #26303b 75%);
+  animation: hub-crew-bob 1.2s ease-in-out var(--d, 0s) infinite;
+}
+
+.hub-cleaner::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: -1px;
+  width: 10px;
+  height: 5px;
+  border-radius: 4px 4px 1px 1px;
+  background: #f7f1e3;
+}
+
+.hub-skip {
+  position: relative;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 18px;
+  margin-left: auto;
+  border-radius: 2px 2px 3px 3px;
+  background: linear-gradient(180deg, #ffd27a 0 18%, #f2b632 18% 82%, #3a424b 82%);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+  transform: skewX(-8deg);
+}
+
+.hub-skip b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #3d2408;
+  font-family: var(--display);
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  transform: skewX(8deg);
+}
+
+.hub-lorry.owned .hub-lorry-bed {
+  background: linear-gradient(180deg, #9ae6d5, #3f9f8c);
+}
+
+.hub-lorry.owned .hub-lorry-bed b {
+  color: #103a33;
+  font-size: 7.5px;
+}
+
+.hub-mcrane {
+  position: absolute;
+  right: 5%;
+  bottom: 0;
+  width: 46px;
+  height: 30px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.hub-mcrane-body {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  width: 28px;
+  height: 13px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #9ae6d5, #3f9f8c);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.2);
+}
+
+.hub-mcrane-jib {
+  position: absolute;
+  bottom: 16px;
+  left: 14px;
+  width: 30px;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #ffd27a, #f39a2e);
+  transform: rotate(-34deg);
+  transform-origin: 0 50%;
+}
+
+.hub-mcrane .hub-wheel {
+  position: absolute;
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #8b97a2 0 2px, #0b1015 2.5px 100%);
+}
+
+.hub-mcrane .hub-wheel.w1 { left: 7px; }
+.hub-mcrane .hub-wheel.w2 { left: 23px; }
+
+.hub-yard-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.company-panel .hub-yard-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Live contract metrics and grouped upgrades */
+
+.contract-metrics.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.contract-metrics.four b {
+  font-size: 11.5px;
+}
+
+.contract-hud-row {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.upgrade-group + .upgrade-group {
+  margin-top: 8px;
+}
+
+.upgrade-group h6 {
+  margin: 0 0 2px;
+  padding: 0 8px;
+  color: #ffbe7e;
+  font-size: 7.5px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+
+.upgrade-group-note {
+  margin: 0 0 5px;
+  padding: 0 8px;
+  color: #8fa3b6;
+  font-size: 8px;
+  line-height: 1.35;
+}
+
+.settle-balance + .settle-balance {
+  margin-top: -10px;
+}
+
+.settle-balance b.neg {
+  color: #ff9c88;
+}

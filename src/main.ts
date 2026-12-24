@@ -49,6 +49,8 @@ const DAILY_MODE_POOL: ModeId[] = ['realistic', 'cartoon', 'lego', 'paper', 'con
 type RegionId = 'county' | 'uk' | 'europe' | 'world';
 type TravelMode = 'road' | 'rail' | 'boat' | 'air';
 type JobPhase = 'travel' | 'setup' | 'demolish' | 'teardown';
+/** Client offer quality. Gold = good terms, fair = standard terms, risky = big pay but harsh penalties. */
+type OfferTone = 'gold' | 'fair' | 'risky';
 
 interface ContractDef {
   id: string;
@@ -80,6 +82,20 @@ interface ContractDef {
   minFunds: number;
   /** Job complexity stars, 1 to 4. */
   complexity: number;
+  /** 'building' single site or 'street' multi-building clearance. */
+  kind?: 'building' | 'street';
+  /** Street contracts: every building in the job (buildingId is the first). */
+  buildingIds?: string[];
+  /** Objects placed on site as part of the job (street contracts). */
+  propIds?: string[];
+  /** Client offer quality: gold (good terms), fair, or risky (bad terms). */
+  offer?: OfferTone;
+  /** Paid with the settlement when the job is done. */
+  signingBonus?: number;
+  /** Penalty charged if the target is not reached. */
+  breachPenalty?: number;
+  /** Extra fixed cost on the settlement from the client contract clause. */
+  overhead?: number;
 }
 
 interface RegionDef {
@@ -136,6 +152,12 @@ interface ContractQuote {
   crew: number;
   fines: number;
   lateFee: number;
+  /** Fixed overheads charged on this settlement (base + client clause + asset upkeep). */
+  overhead: number;
+  /** Good-client signing bonus, paid only when the target is reached. */
+  signingBonus: number;
+  /** Bad-client breach penalty, charged only when the target is missed. */
+  breachPenalty: number;
   net: number;
   lateSec: number;
   reached: boolean;
@@ -147,6 +169,8 @@ interface ActiveContract {
   startMs: number;
   bpName: string;
   phase: JobPhase;
+  /** Company cash before the booking fee (travel + setup) was taken. */
+  fundsBefore: number;
 }
 
 interface ContractSettlement {
@@ -159,6 +183,8 @@ interface ContractSettlement {
   escapeDistance: number;
   quote: ContractQuote;
   flag: 'complete' | 'early' | 'late';
+  /** Company cash before the booking fee was taken; fundsBefore + quote.net = fundsAfter. */
+  fundsBefore: number;
   fundsAfter: number;
 }
 
@@ -176,10 +202,13 @@ interface CompanyState {
   totalNet: number;
   bestNet: number;
   upgrades: string[];
+  /** Jobs settled below the target, which charged a breach penalty. */
+  breaches?: number;
   lastJob?: LastJobSummary;
 }
 
-type UpgradeId = 'crew' | 'netting' | 'foreman';
+type UpgradeId = 'crew' | 'netting' | 'foreman' | 'cleanup' | 'flatbed' | 'skip-lorry' | 'mobile-crane';
+type UpgradeGroup = 'crew' | 'kit' | 'vehicle';
 
 interface CompanyUpgrade {
   id: UpgradeId;
@@ -188,24 +217,34 @@ interface CompanyUpgrade {
   cost: number;
   blurb: string;
   effect: string;
+  group: UpgradeGroup;
+  /** Running cost added to every settlement's overheads while owned. */
+  upkeep: number;
 }
+
+/** Fixed company overheads charged on every settlement before asset upkeep. */
+const OVERHEAD_BASE = 300;
 
 const UPGRADES: CompanyUpgrade[] = [
   {
     id: 'crew',
     name: 'Second Crew',
-    role: 'Two extra laborers',
+    role: 'Two extra labourers',
     cost: 3500,
     blurb: 'A bigger crew clears rubble faster and keeps the site moving.',
     effect: 'Crew wages −30%',
+    group: 'crew',
+    upkeep: 120,
   },
   {
-    id: 'netting',
-    name: 'Safety Netting',
-    role: 'Containment kit',
-    cost: 3000,
-    blurb: 'Catch netting around the boundary stops stray blocks from costing full price.',
-    effect: 'Debris fines −50%',
+    id: 'cleanup',
+    name: 'Second Clean-up Shift',
+    role: 'Extra sweepers and skip',
+    cost: 2800,
+    blurb: 'A second clean-up shift chases stray blocks off the street and loads the skips faster.',
+    effect: 'Debris fines −40%',
+    group: 'crew',
+    upkeep: 140,
   },
   {
     id: 'foreman',
@@ -214,7 +253,55 @@ const UPGRADES: CompanyUpgrade[] = [
     cost: 4500,
     blurb: 'A steady foreman keeps the client calm when the clock runs over.',
     effect: 'Late fee −50%',
+    group: 'crew',
+    upkeep: 90,
   },
+  {
+    id: 'netting',
+    name: 'Safety Netting',
+    role: 'Containment kit',
+    cost: 3000,
+    blurb: 'Catch netting around the boundary stops stray blocks from costing full price.',
+    effect: 'Debris fines −50%',
+    group: 'kit',
+    upkeep: 40,
+  },
+  {
+    id: 'flatbed',
+    name: 'Flatbed Lorry',
+    role: 'Rig transporter',
+    cost: 5200,
+    blurb: 'A company flatbed hauls the crane and ball on every job and cuts travel bills.',
+    effect: 'Travel cost −25%',
+    group: 'vehicle',
+    upkeep: 170,
+  },
+  {
+    id: 'skip-lorry',
+    name: 'Skip Lorry',
+    role: 'Skip swap truck',
+    cost: 3800,
+    blurb: 'The skip lorry swaps full skips on site and speeds up the pack-up at the end.',
+    effect: 'Teardown cost −40%',
+    group: 'vehicle',
+    upkeep: 130,
+  },
+  {
+    id: 'mobile-crane',
+    name: 'Mobile Crane',
+    role: 'Second crane',
+    cost: 6500,
+    blurb: 'A mobile crane helps raise the rig on every site and cuts setup time and cost.',
+    effect: 'Setup cost −30%',
+    group: 'vehicle',
+    upkeep: 190,
+  },
+];
+
+const UPGRADE_GROUPS: Array<{ id: UpgradeGroup; label: string; note: string }> = [
+  { id: 'crew', label: 'HIRE CREW', note: 'Staff on the payroll. Each hire adds upkeep on every job.' },
+  { id: 'vehicle', label: 'PURCHASE VEHICLES', note: 'Plant for the yard. Vehicles cut job costs and add upkeep.' },
+  { id: 'kit', label: 'KIT', note: 'Site safety equipment.' },
 ];
 
 const SEED_CONTRACTS: ContractDef[] = [
@@ -234,7 +321,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 0,
     teardownCost: 0,
     deadlineSec: 45,
-    targetPct: 55,
+    targetPct: 85,
     crewRate: 8,
     lateFee: 35,
     debrisFine: 10,
@@ -258,7 +345,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 2500,
     teardownCost: 600,
     deadlineSec: 70,
-    targetPct: 65,
+    targetPct: 85,
     crewRate: 22,
     lateFee: 120,
     debrisFine: 30,
@@ -282,7 +369,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 3200,
     teardownCost: 700,
     deadlineSec: 75,
-    targetPct: 62,
+    targetPct: 85,
     crewRate: 24,
     lateFee: 130,
     debrisFine: 30,
@@ -306,7 +393,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 4500,
     teardownCost: 900,
     deadlineSec: 85,
-    targetPct: 60,
+    targetPct: 85,
     crewRate: 28,
     lateFee: 160,
     debrisFine: 35,
@@ -331,7 +418,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 6000,
     teardownCost: 1500,
     deadlineSec: 100,
-    targetPct: 65,
+    targetPct: 85,
     crewRate: 38,
     lateFee: 240,
     debrisFine: 45,
@@ -355,7 +442,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 7200,
     teardownCost: 1800,
     deadlineSec: 115,
-    targetPct: 62,
+    targetPct: 85,
     crewRate: 46,
     lateFee: 300,
     debrisFine: 52,
@@ -379,7 +466,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 7800,
     teardownCost: 1900,
     deadlineSec: 120,
-    targetPct: 60,
+    targetPct: 85,
     crewRate: 50,
     lateFee: 320,
     debrisFine: 55,
@@ -403,7 +490,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 14000,
     teardownCost: 3200,
     deadlineSec: 140,
-    targetPct: 65,
+    targetPct: 85,
     crewRate: 62,
     lateFee: 430,
     debrisFine: 65,
@@ -428,7 +515,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 9500,
     teardownCost: 2200,
     deadlineSec: 135,
-    targetPct: 60,
+    targetPct: 85,
     crewRate: 66,
     lateFee: 460,
     debrisFine: 70,
@@ -452,7 +539,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 11500,
     teardownCost: 2600,
     deadlineSec: 140,
-    targetPct: 62,
+    targetPct: 85,
     crewRate: 72,
     lateFee: 500,
     debrisFine: 75,
@@ -476,7 +563,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 12500,
     teardownCost: 2800,
     deadlineSec: 145,
-    targetPct: 60,
+    targetPct: 85,
     crewRate: 80,
     lateFee: 540,
     debrisFine: 80,
@@ -501,7 +588,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 16000,
     teardownCost: 3800,
     deadlineSec: 150,
-    targetPct: 60,
+    targetPct: 85,
     crewRate: 95,
     lateFee: 680,
     debrisFine: 90,
@@ -525,7 +612,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 18500,
     teardownCost: 4400,
     deadlineSec: 155,
-    targetPct: 62,
+    targetPct: 85,
     crewRate: 105,
     lateFee: 740,
     debrisFine: 95,
@@ -549,7 +636,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 21000,
     teardownCost: 5000,
     deadlineSec: 160,
-    targetPct: 62,
+    targetPct: 85,
     crewRate: 115,
     lateFee: 800,
     debrisFine: 100,
@@ -573,7 +660,7 @@ const SEED_CONTRACTS: ContractDef[] = [
     setupCost: 25000,
     teardownCost: 6200,
     deadlineSec: 170,
-    targetPct: 60,
+    targetPct: 85,
     crewRate: 130,
     lateFee: 900,
     debrisFine: 110,
@@ -653,12 +740,110 @@ function roundTo(value: number, step: number): number {
   return Math.max(step, Math.round(value / step) * step);
 }
 
+const OFFER_LABELS: Record<OfferTone, string> = { gold: 'Gold client', fair: 'Fair terms', risky: 'Risky client' };
+const STREET_NAMES = ['High Street', 'Market Street', 'Station Road', 'Church Street', 'Mill Lane', 'Harbour Road', 'Park Avenue', 'Bridge Street', 'Victoria Road', 'Kings Road'];
+const STREET_PROP_IDS = ['park-bench', 'traffic-cones', 'street-lamp', 'market-stall', 'shopping-cart', 'trash-bags', 'cardboard-boxes', 'wooden-fence', 'stone-fountain', 'bollard', 'cafe-set', 'newspaper-stand'];
+
+/** Adds the offer terms: good clients pay a signing bonus, bad clients charge a heavy breach penalty. */
+function withOffer(def: ContractDef, forced?: OfferTone): ContractDef {
+  const next: ContractDef = { ...def, targetPct: 85 };
+  if (next.id === 'toll-booth') {
+    // The free starter job always stays safe so a company down to £0 can recover.
+    next.offer = 'fair';
+    next.signingBonus = 0;
+    next.breachPenalty = 0;
+    next.overhead = 0;
+    return next;
+  }
+  const roll = hashString(next.id) % 10;
+  const offer: OfferTone = forced ?? (roll < 3 ? 'gold' : roll < 7 ? 'fair' : 'risky');
+  next.offer = offer;
+  if (offer === 'gold') {
+    next.signingBonus = Math.max(500, roundTo(next.payout * 0.07, 100));
+    next.completionBonus = Math.min(0.35, next.completionBonus + 0.05);
+    next.breachPenalty = 0;
+    next.overhead = 0;
+    next.deadlineSec = Math.round(next.deadlineSec * 1.15);
+  } else if (offer === 'risky') {
+    next.payout = roundTo(next.payout * 1.2, 500);
+    next.completionBonus = Math.max(0.06, next.completionBonus - 0.06);
+    next.signingBonus = 0;
+    next.breachPenalty = roundTo(next.payout * 0.25, 500);
+    next.overhead = roundTo(next.payout * 0.05, 100);
+    next.deadlineSec = Math.max(35, Math.round(next.deadlineSec * 0.85));
+  } else {
+    next.signingBonus = 0;
+    next.breachPenalty = roundTo(next.payout * 0.06, 100);
+    next.overhead = 0;
+  }
+  return next;
+}
+
+/** Objects along the pavement for a street clearance job. */
+function pickStreetProps(seed: string): string[] {
+  const pool = STREET_PROP_IDS.filter((id) => BUILTIN_LIBRARY.some((b) => b.id === id && b.category !== 'building'));
+  if (!pool.length) return [];
+  const h = Math.abs(hashString(seed));
+  const count = Math.min(pool.length, 2 + (h % 2));
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const id = pool[(h + i * 5 + i * i) % pool.length];
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/** Builds a street clearance contract from a group of nearby buildings. */
+function makeStreetContract(zone: JobZone, ri: number, bps: Blueprint[], defs: ContractDef[], k: number): ContractDef {
+  const ids = bps.map((b) => b.id);
+  const names = bps.map((b) => b.name);
+  const basePayout = defs.reduce((s, d) => s + d.payout, 0);
+  const payout = roundTo(basePayout * 1.12, 500);
+  const setupCost = roundTo(defs.reduce((s, d) => s + d.setupCost, 0) * 0.9, 100);
+  const teardownCost = roundTo(defs.reduce((s, d) => s + d.teardownCost, 0) * 0.8, 50);
+  const deadlineSec = Math.min(260, Math.round(defs.reduce((s, d) => s + d.deadlineSec, 0) * 0.85 + 25));
+  const crewRate = Math.max(8, Math.round(defs.reduce((s, d) => s + d.crewRate, 0) / defs.length));
+  const places = zone.place.split(',');
+  const placeName = places[0].trim();
+  const streetName = STREET_NAMES[(k + Math.round(zone.miles)) % STREET_NAMES.length];
+  const propIds = pickStreetProps(`${zone.place}-${k}`);
+  const travel = TRAVEL_MODES[zone.mode];
+  return {
+    id: `street-${zone.region}-${zone.miles}-${k}`,
+    client: zone.client,
+    buildingId: ids[0],
+    buildingIds: ids,
+    propIds,
+    kind: 'street',
+    siteName: `${streetName}, ${placeName}`,
+    brief: `A full street clearance at ${streetName}: ${names.join(', ')} and ${propIds.length} object${propIds.length === 1 ? '' : 's'} along the pavement. Clear the whole street.`,
+    region: zone.region,
+    location: zone.place,
+    travelMode: zone.mode,
+    travelMiles: zone.miles,
+    travelCost: defs[0].travelCost,
+    payout,
+    setupCost,
+    teardownCost,
+    deadlineSec,
+    targetPct: 85,
+    crewRate,
+    lateFee: Math.round(crewRate * 6.5),
+    debrisFine: Math.max(10, Math.round(crewRate * 1.3)),
+    completionBonus: [0.12, 0.15, 0.2, 0.22][ri] ?? 0.12,
+    profession: REGION_MAP[zone.region].unlock,
+    minFunds: roundTo(payout * ([0.2, 0.28, 0.32, 0.36][ri] ?? 0.2), 500),
+    complexity: Math.min(4, Math.max(...defs.map((d) => d.complexity))),
+  };
+}
+
 function buildContracts(): void {
   if (CONTRACTS.length > SEED_CONTRACTS.length) return;
   const seen = new Set(SEED_CONTRACTS.map((c) => c.buildingId));
-  const next: ContractDef[] = [...SEED_CONTRACTS];
+  const next: ContractDef[] = SEED_CONTRACTS.map((c) => withOffer(c));
   for (const zone of JOB_ZONES) {
     const ri = REGION_INDEX[zone.region];
+    const zoneSites: Array<{ bp: Blueprint; def: ContractDef }> = [];
     zone.ids.forEach((buildingId, i) => {
       if (seen.has(buildingId)) return;
       const bp = BUILTIN_BUILDINGS.find((b) => b.id === buildingId);
@@ -677,10 +862,9 @@ function buildContracts(): void {
       const teardown = roundTo(setup * 0.24, 50);
       const minFunds = roundTo(payout * ([0.12, 0.3, 0.36, 0.4][ri] ?? 0.12), 500);
       const deadlineSec = Math.min(185, 55 + complexity * 18 + ri * 8 + Math.min(14, Math.round(height / 3)));
-      const targetPct = Math.min(65, 56 + complexity * 2 + ((buildingId.length + i) % 3));
       const crewRate = Math.max(8, Math.round(payout * ([0.00095, 0.0008, 0.0006, 0.00042][ri] ?? 0.0008)));
       const travel = TRAVEL_MODES[zone.mode];
-      next.push({
+      const raw: ContractDef = {
         id: `site-${buildingId}`,
         client: zone.client,
         buildingId,
@@ -695,7 +879,7 @@ function buildContracts(): void {
         setupCost: setup,
         teardownCost: teardown,
         deadlineSec,
-        targetPct,
+        targetPct: 85,
         crewRate,
         lateFee: Math.round(crewRate * 6.5),
         debrisFine: Math.max(10, Math.round(crewRate * 1.3)),
@@ -703,8 +887,54 @@ function buildContracts(): void {
         profession: REGION_MAP[zone.region].unlock,
         minFunds,
         complexity,
-      });
+      };
+      // Three offers per site: the standard job, a rushed risky job and a premium gold job.
+      next.push(withOffer(raw));
+      next.push(
+        withOffer(
+          {
+            ...raw,
+            id: `rush-${raw.id}`,
+            siteName: `${raw.siteName} (Rush)`,
+            payout: roundTo(raw.payout * 1.25, 500),
+            deadlineSec: Math.max(35, Math.round(raw.deadlineSec * 0.72)),
+            brief: `${raw.brief} Rush job: a tight deadline and a big payout.`,
+          },
+          'risky',
+        ),
+      );
+      next.push(
+        withOffer(
+          {
+            ...raw,
+            id: `premium-${raw.id}`,
+            siteName: `${raw.siteName} (Premium)`,
+            payout: roundTo(raw.payout * 1.08, 500),
+            brief: `${raw.brief} Premium client: a signing bonus and a longer deadline.`,
+          },
+          'gold',
+        ),
+      );
+      zoneSites.push({ bp, def: raw });
     });
+    // Street clearances: pair up smaller buildings in the zone (groups of 2 or 3).
+    let k = 0;
+    let i = 0;
+    const streetPool = zoneSites.filter((s) => s.bp.size[0] * s.bp.unit <= 12.5 && s.bp.size[2] * s.bp.unit <= 10.8);
+    while (i < streetPool.length) {
+      const group = [streetPool[i++]];
+      while (i < streetPool.length && group.length < 3) {
+        const nextSite = streetPool[i];
+        const gapW = 2 * group[0].bp.unit;
+        const widthNow = group.reduce((s, g) => s + g.bp.size[0] * g.bp.unit, 0) + gapW * (group.length - 1);
+        const wantMore = group.length < 2 || (group.length === 2 && streetPool.length - i === 1);
+        if (!wantMore || widthNow + gapW + nextSite.bp.size[0] * nextSite.bp.unit > 27) break;
+        group.push(streetPool[i++]);
+      }
+      if (group.length < 2) continue;
+      next.push(withOffer(makeStreetContract(zone, ri, group.map((g) => g.bp), group.map((g) => g.def), k)));
+      k++;
+    }
   }
   CONTRACTS = next;
 }
@@ -746,13 +976,14 @@ let phaseOpener: HTMLElement | null = null;
 /* Site setup: the crane build panel shown until the crew has fitted every part. */
 let craneBuildOpen = false;
 /* HQ jobs map: selected region and number of jobs shown for that region. */
-const HUB_PAGE = 6;
+const HUB_PAGE = 8;
 let hubRegion: RegionId = 'county';
 let hubLimit = HUB_PAGE;
 let hubQuery = '';
 /** True when the job list covers all four regions (region filter set to All regions or a search is active). */
 let hubAllRegions = false;
 let hubStatusFilter: 'all' | 'open' | 'locked' = 'all';
+let hubOfferFilter: 'all' | OfferTone = 'all';
 
 type HomeCat = 'building' | 'object' | 'vehicle' | 'modes' | 'contracts';
 const HOME_PAGE = 12;
@@ -1110,7 +1341,7 @@ root.innerHTML = /* html */ `
     <aside class="objective hud-menu" id="objective" data-hud-menu="objective" aria-label="Demolition progress and goals">
       <div class="obj-head hud-head">
         <span class="eyebrow" id="objEyebrow">DEMOLITION PROGRESS</span>
-        <span class="obj-target" id="objTarget">Target 60%</span>
+        <span class="obj-target" id="objTarget">Target 85%</span>
         ${hudCtl('objective', 'Demolition Progress')}
       </div>
       <div class="obj-main">
@@ -1165,8 +1396,9 @@ root.innerHTML = /* html */ `
       </div>
       <div class="contract-hud-name" id="chudName">Contract site</div>
       <div class="contract-hud-row">
-        <span>Topple <b id="chudTarget">0 / 65%</b></span>
+        <span>Topple <b id="chudTarget">0 / 85%</b></span>
         <span>Debris out <b id="chudDebris">0</b></span>
+        <span>Cleared <b id="chudCleared">0</b></span>
       </div>
       <div class="contract-hud-bar"><span id="chudFill"></span><i id="chudMark"></i></div>
       <div class="contract-hud-foot">
@@ -1356,8 +1588,9 @@ root.innerHTML = /* html */ `
         <h2 id="settleTitle">Job complete.</h2>
         <p id="settleSub"></p>
         <div class="settle-lines" id="settleLines"></div>
-        <div class="settle-net"><span>NET PROFIT</span><b id="settleNet">+£0</b></div>
-        <div class="settle-balance"><span>Company funds</span><b id="settleBalance">£0</b></div>
+        <div class="settle-net"><span>NET PROFIT ON THIS JOB</span><b id="settleNet">+£0</b></div>
+        <div class="settle-balance"><span>Cash before you signed</span><b id="settleBefore">£0</b></div>
+        <div class="settle-balance"><span>Company funds after this job</span><b id="settleBalance">£0</b></div>
         <div class="settle-actions">
           <button class="primary-btn compact" id="settleNew" type="button">Next contract</button>
           <button class="ghost-btn light" id="settleClose" type="button">Free play</button>
@@ -1930,28 +2163,32 @@ function homeBpCardHtml(bp: Blueprint): string {
 }
 
 function homeContractCardHtml(c: ContractDef): string {
-  const site = libraryMap.get(c.buildingId)?.name ?? c.siteName;
+  const site = c.kind === 'street' ? c.siteName : libraryMap.get(c.buildingId)?.name ?? c.siteName;
   const cur = currencyForLocation(c.location);
   const live = activeContract?.def.id === c.id;
   const busy = activeContract !== null || pendingSettlement !== null;
   const region = REGION_MAP[c.region];
   const travel = TRAVEL_MODES[c.travelMode].label;
+  const costs = jobCosts(c);
   const lock = busy ? null : jobLockReason(c);
   const label = live ? 'Open live contract' : busy ? 'View live contract' : lock ? 'Locked' : 'Take this job';
   const bonus = Math.round(c.completionBonus * 100);
   return `
     <article class="home-contract-card${live ? ' is-current' : ''}${lock ? ' is-locked' : ''}">
-      <div class="home-contract-top"><span>${escapeHtml(c.client)}</span><b>${moneyIn(c.payout, cur)}</b></div>
+      <div class="home-contract-top"><span>${escapeHtml(c.client)} · <em class="hub-offer-badge offer-${c.offer ?? 'fair'}">${escapeHtml(OFFER_LABELS[c.offer ?? 'fair'].toUpperCase())}</em></span><b>${moneyIn(c.payout, cur)}</b></div>
       <h3>${escapeHtml(site)}</h3>
       <div class="home-contract-place"><span>${escapeHtml(region.name)}</span><span>${escapeHtml(c.location)}</span><span>${escapeHtml(travel)} · ${c.travelMiles.toLocaleString('en-US')} mi</span></div>
       <p>${escapeHtml(c.brief)}</p>
       <div class="home-contract-facts">
-        <span><i>TRAVEL</i>${c.travelCost > 0 ? moneyIn(c.travelCost, cur) : 'Free'}</span>
-        <span><i>SETUP</i>${c.setupCost > 0 ? moneyIn(c.setupCost, cur) : 'Free'}</span>
-        <span><i>TEARDOWN</i>${c.teardownCost > 0 ? moneyIn(c.teardownCost, cur) : 'Free'}</span>
+        <span><i>TRAVEL</i>${costs.travel > 0 ? moneyIn(costs.travel, cur) : 'Free'}</span>
+        <span><i>SETUP</i>${costs.setup > 0 ? moneyIn(costs.setup, cur) : 'Free'}</span>
+        <span><i>TEARDOWN</i>${costs.teardown > 0 ? moneyIn(costs.teardown, cur) : 'Free'}</span>
         <span><i>DEADLINE</i>${c.deadlineSec}s</span>
         <span><i>TARGET</i>${c.targetPct}%</span>
         <span><i>ON-TIME BONUS</i>+${bonus}%</span>
+        ${(c.signingBonus ?? 0) > 0 ? `<span><i>SIGNING BONUS</i>+${moneyIn(c.signingBonus ?? 0, cur)}</span>` : ''}
+        ${(c.breachPenalty ?? 0) > 0 ? `<span><i>BREACH PENALTY</i>−${moneyIn(c.breachPenalty ?? 0, cur)}</span>` : ''}
+        ${c.kind === 'street' ? `<span><i>STREET</i>${c.buildingIds?.length ?? 1} buildings</span>` : ''}
       </div>
       ${lock ? `<div class="home-contract-lock">${escapeHtml(lock)}</div>` : ''}
       <button class="home-bp-action" type="button" data-home-action="${busy ? 'company' : 'contract'}" data-contract-id="${c.id}"><span>${label}</span>${ICONS.arrow}</button>
@@ -3053,10 +3290,12 @@ function loadCompanyState(): void {
     const raw = window.localStorage.getItem(COMPANY_KEY);
     if (!raw) return;
     const parsed = JSON.parse(raw) as Partial<CompanyState>;
-    if (typeof parsed.funds === 'number' && Number.isFinite(parsed.funds)) company.funds = Math.max(0, Math.round(parsed.funds));
+    // Funds can be negative: a bad settlement leaves the company in debt until it earns its way back.
+    if (typeof parsed.funds === 'number' && Number.isFinite(parsed.funds)) company.funds = Math.round(parsed.funds);
     if (typeof parsed.jobsDone === 'number' && Number.isFinite(parsed.jobsDone)) company.jobsDone = Math.max(0, Math.floor(parsed.jobsDone));
     if (typeof parsed.totalNet === 'number' && Number.isFinite(parsed.totalNet)) company.totalNet = Math.round(parsed.totalNet);
     if (typeof parsed.bestNet === 'number' && Number.isFinite(parsed.bestNet)) company.bestNet = Math.max(0, Math.round(parsed.bestNet));
+    if (typeof parsed.breaches === 'number' && Number.isFinite(parsed.breaches)) company.breaches = Math.max(0, Math.floor(parsed.breaches));
     if (Array.isArray(parsed.upgrades)) {
       const owned = parsed.upgrades.filter(isUpgradeId);
       company.upgrades = UPGRADES.map((u) => u.id).filter((id) => owned.includes(id));
@@ -3182,9 +3421,42 @@ function careerStatus(): CareerStatus {
   };
 }
 
-/** Travel plus setup fee charged when a job is booked. */
+/** Job costs after owned vehicles and crew discounts. Paid costs are the discounted amounts. */
+interface JobCosts {
+  travel: number;
+  setup: number;
+  teardown: number;
+  booking: number;
+  /** Fixed overheads: office base + client clause + upkeep of every owned hire and vehicle. */
+  overhead: number;
+  /** Asset upkeep part of the overheads. */
+  upkeep: number;
+  signingBonus: number;
+  breachPenalty: number;
+}
+
+function jobCosts(def: ContractDef): JobCosts {
+  const owned = new Set(company.upgrades);
+  const travel = Math.round(def.travelCost * (owned.has('flatbed') ? 0.75 : 1));
+  const setup = Math.round(def.setupCost * (owned.has('mobile-crane') ? 0.7 : 1));
+  const teardown = Math.round(def.teardownCost * (owned.has('skip-lorry') ? 0.6 : 1));
+  const upkeep = UPGRADES.reduce((s, u) => s + (owned.has(u.id) ? u.upkeep : 0), 0);
+  const overhead = OVERHEAD_BASE + (def.overhead ?? 0) + upkeep;
+  return {
+    travel,
+    setup,
+    teardown,
+    booking: travel + setup,
+    overhead,
+    upkeep,
+    signingBonus: def.signingBonus ?? 0,
+    breachPenalty: def.breachPenalty ?? 0,
+  };
+}
+
+/** Travel plus setup fee charged when a job is booked, after vehicle discounts. */
 function jobBookingCost(def: ContractDef): number {
-  return def.setupCost + def.travelCost;
+  return jobCosts(def).booking;
 }
 
 /** Why a job cannot be booked yet, or null when it is open. */
@@ -3192,12 +3464,14 @@ function jobLockReason(def: ContractDef): string | null {
   if (professionLevel() < def.profession) {
     return `Profession needed: ${PROFESSION_LEVELS[def.profession - 1].title}`;
   }
-  if (company.funds < def.minFunds) {
-    return `Needs ${money(def.minFunds - company.funds)} more company funds`;
+  // Funds can be negative. Only a job with no minimum and no booking fee (the free local starter job) stays open in debt.
+  const funds = company.funds;
+  if (def.minFunds > 0 && funds < def.minFunds) {
+    return `Needs ${money(def.minFunds - funds)} more company funds`;
   }
   const booking = jobBookingCost(def);
-  if (company.funds < booking) {
-    return `Need ${money(booking - company.funds)} more to book`;
+  if (booking > 0 && funds < booking) {
+    return `Need ${money(booking - funds)} more to book`;
   }
   return null;
 }
@@ -3342,19 +3616,25 @@ const DEBRIS_FINE_METRE_MULT = 1;
 function contractQuote(def: ContractDef, pct: number, elapsed: number, escaped: number, escapeDistance = 0): ContractQuote {
   const m = Math.max(0, Math.min(1, pct));
   const owned = new Set(company.upgrades);
+  const costs = jobCosts(def);
   const gross = Math.round(def.payout * m);
   const lateSec = Math.max(0, elapsed - def.deadlineSec);
   const reached = m * 100 + 1e-6 >= def.targetPct;
   const bonus = reached && lateSec <= 0 ? Math.round(def.payout * def.completionBonus) : 0;
+  // Good-client signing bonus lands on completion. Missing the target costs the breach penalty.
+  const signingBonus = reached ? costs.signingBonus : 0;
+  const breachPenalty = reached ? 0 : costs.breachPenalty;
   const crew = Math.round(def.crewRate * elapsed * (owned.has('crew') ? 0.7 : 1));
   const fineUnits = escaped * DEBRIS_FINE_BLOCK_MULT + Math.max(0, escapeDistance) * DEBRIS_FINE_METRE_MULT;
-  const fines = Math.round(def.debrisFine * fineUnits * (owned.has('netting') ? 0.5 : 1));
+  const fineDiscount = (owned.has('cleanup') ? 0.6 : 1) * (owned.has('netting') ? 0.5 : 1);
+  const fines = Math.round(def.debrisFine * fineUnits * fineDiscount);
   const lateFee = Math.round(def.lateFee * lateSec * (owned.has('foreman') ? 0.5 : 1));
-  const travel = def.travelCost;
-  const setup = def.setupCost;
-  const teardown = def.teardownCost;
-  const net = gross + bonus - travel - setup - teardown - crew - fines - lateFee;
-  return { gross, bonus, travel, setup, teardown, crew, fines, lateFee, net, lateSec, reached };
+  const travel = costs.travel;
+  const setup = costs.setup;
+  const teardown = costs.teardown;
+  const overhead = costs.overhead;
+  const net = gross + bonus + signingBonus - travel - setup - teardown - crew - fines - lateFee - overhead - breachPenalty;
+  return { gross, bonus, travel, setup, teardown, crew, fines, lateFee, overhead, signingBonus, breachPenalty, net, lateSec, reached };
 }
 
 function updateContractUi(): void {
@@ -3393,8 +3673,13 @@ function updateContractUi(): void {
   };
 
   setText('cClock', `${overdue ? 'OVERDUE ' : ''}${clockText}`);
+  const cleared = game?.getContainmentState().cleared ?? 0;
   setText('cTarget', `${Math.round(pct * 100)} / ${c.targetPct}%`);
   setText('cDebris', String(escaped));
+  setText('cCleared', String(cleared));
+  setText('cSigning', q.signingBonus > 0 ? `+${moneyIn(q.signingBonus, cur)}` : '£0');
+  setText('cBreach', q.breachPenalty > 0 ? signedMoneyIn(-q.breachPenalty, cur) : '£0');
+  setText('cOverhead', signedMoneyIn(-q.overhead, cur));
   const fill = document.getElementById('cFill');
   if (fill) fill.style.width = `${pct * 100}%`;
   const mark = document.getElementById('cMark');
@@ -3417,6 +3702,7 @@ function updateContractUi(): void {
   setText('chudName', `${c.client} · ${activeContract.bpName}`);
   setText('chudTarget', `${Math.round(pct * 100)} / ${c.targetPct}%`);
   setText('chudDebris', String(escaped));
+  setText('chudCleared', String(cleared));
   const hudFill = document.getElementById('chudFill');
   if (hudFill) hudFill.style.width = `${pct * 100}%`;
   const hudMark = document.getElementById('chudMark');
@@ -3457,7 +3743,28 @@ function careerPathHtml(): string {
       <div class="career-progress"><span style="width:${career.pct}%"></span></div>
       <p class="career-next">${escapeHtml(career.nextText)}<small>${escapeHtml(career.progressText)}</small></p>
       <ol class="career-steps">${steps}</ol>
+      ${careerTeamHtml()}
     </section>`;
+}
+
+/** Crew, clean-up shift and vehicles on the company books, shown in the Career Path. */
+function careerTeamHtml(): string {
+  const owned = new Set(company.upgrades);
+  const row = (on: boolean, tone: string, name: string, note: string, effect: string): string =>
+    `<li class="career-team-row${on ? ' is-owned' : ''}"><i class="career-team-dot ${tone}"></i><div><b>${escapeHtml(name)}</b><small>${escapeHtml(note)}</small></div><em>${escapeHtml(effect)}</em></li>`;
+  const rows = [
+    row(true, 'cleanup', 'Clean-up crew', owned.has('cleanup') ? 'Second shift hired · 3 sweepers, 2 skips on site' : '2 sweepers and a skip on every site', owned.has('cleanup') ? 'Debris fines −40%' : 'Sweeps stray debris'),
+    row(owned.has('crew'), 'crew', 'Demolition crew', owned.has('crew') ? 'Second crew hired · extra labourers on the ball' : 'Core lifting crew on every job', owned.has('crew') ? 'Crew wages −30%' : 'Standard wages'),
+    row(owned.has('foreman'), 'crew', 'Site foreman', owned.has('foreman') ? 'Senior supervisor on the books' : 'Hire in HQ to halve late fees', owned.has('foreman') ? 'Late fee −50%' : 'Not hired'),
+    row(owned.has('flatbed'), 'vehicle', 'Flatbed lorry', owned.has('flatbed') ? 'Hauls the rig on every job' : 'Buy in HQ to cut travel bills', owned.has('flatbed') ? 'Travel −25%' : 'Not owned'),
+    row(owned.has('skip-lorry'), 'vehicle', 'Skip lorry', owned.has('skip-lorry') ? 'Swaps skips on site and speeds pack-up' : 'Buy in HQ to cut teardown', owned.has('skip-lorry') ? 'Teardown −40%' : 'Not owned'),
+    row(owned.has('mobile-crane'), 'vehicle', 'Mobile crane', owned.has('mobile-crane') ? 'Raises the rig on every site' : 'Buy in HQ to cut setup', owned.has('mobile-crane') ? 'Setup −30%' : 'Not owned'),
+  ].join('');
+  return `
+      <div class="career-team">
+        <span class="career-team-head">YOUR CREW &amp; VEHICLES</span>
+        <ul>${rows}</ul>
+      </div>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -3489,16 +3796,32 @@ function hubYardHtml(level: number): string {
   const crew = Array.from({ length: info.crew }, (_, i) =>
     `<i class="hub-crew" style="--vest:${vests[i % 3]};--d:-${(i * 0.37).toFixed(2)}s"></i>`,
   ).join('');
+  const owned = new Set(company.upgrades);
+  // Clean-up crew and their skip are always on show in the yard; a second shift adds a third sweeper and skip.
+  const sweepers = owned.has('cleanup') ? 3 : 2;
+  const cleaners = Array.from({ length: sweepers }, (_, i) =>
+    `<i class="hub-cleaner c${i + 1}" style="--d:-${(i * 0.45).toFixed(2)}s"></i>`,
+  ).join('');
+  const skips = `<div class="hub-skip s1"><b>SKIP</b></div>${owned.has('cleanup') ? '<div class="hub-skip s2"><b>SKIP</b></div>' : ''}`;
+  const ownedLorries = [
+    owned.has('flatbed') ? '<div class="hub-lorry owned flatbed l9"><span class="hub-lorry-bed"><b>FLATBED</b></span><span class="hub-lorry-cab"><i></i></span><span class="hub-wheel w1"></span><span class="hub-wheel w2"></span></div>' : '',
+    owned.has('skip-lorry') ? '<div class="hub-lorry owned skip l10"><span class="hub-lorry-bed"><b>SKIP LORRY</b></span><span class="hub-lorry-cab"><i></i></span><span class="hub-wheel w1"></span><span class="hub-wheel w2"></span></div>' : '',
+  ].join('');
+  const mobileCrane = owned.has('mobile-crane')
+    ? '<div class="hub-mcrane" aria-hidden="true"><span class="hub-mcrane-body"></span><span class="hub-mcrane-jib"></span><span class="hub-wheel w1"></span><span class="hub-wheel w2"></span></div>'
+    : '';
   return `
-    <div class="hub-yard" data-level="${level}" role="img" aria-label="Helios House HQ yard at level ${level}: ${escapeHtml(info.depot)}, ${info.lorries} lorries, ${info.crew} crew, ${info.cranes} cranes">
+    <div class="hub-yard" data-level="${level}" role="img" aria-label="Helios House HQ yard at level ${level}: ${escapeHtml(info.depot)}, ${info.lorries} lorries, ${info.crew} crew, ${info.cranes} cranes, ${sweepers} clean-up sweepers with skips">
       <div class="hub-yard-sign"><span><i class="hq-yard-dot" aria-hidden="true"></i> HELIOS HOUSE HQ · RIVERSIDE YARD</span><b>LEVEL ${level} · ${escapeHtml(info.depot.toUpperCase())}</b></div>
       <div class="hub-yard-lot" aria-hidden="true">
         <span class="hub-sun"></span>
         ${sheds}
         ${cranes}
+        ${mobileCrane}
       </div>
       <div class="hub-yard-crew" aria-hidden="true">${crew}</div>
-      <div class="hub-yard-road" aria-hidden="true">${lorries}</div>
+      <div class="hub-yard-cleanup" aria-hidden="true">${cleaners}${skips}</div>
+      <div class="hub-yard-road" aria-hidden="true">${lorries}${ownedLorries}</div>
     </div>`;
 }
 
@@ -3530,8 +3853,10 @@ function hubJobLock(c: ContractDef): string | null {
 
 /** Search text for one job: name, client, place, region, travel mode and profession. */
 function hubHaystack(c: ContractDef): string {
-  const site = libraryMap.get(c.buildingId)?.name ?? c.siteName;
-  return `${site} ${c.siteName} ${c.client} ${c.location} ${REGION_MAP[c.region].name} ${TRAVEL_MODES[c.travelMode].label} ${PROFESSION_LEVELS[c.profession - 1].title} ${c.id} ${c.buildingId}`.toLowerCase();
+  const site = c.kind === 'street' ? c.siteName : libraryMap.get(c.buildingId)?.name ?? c.siteName;
+  const offer = c.offer ?? 'fair';
+  const kind = c.kind === 'street' ? 'street clearance multi building' : 'building';
+  return `${site} ${c.siteName} ${c.client} ${c.location} ${REGION_MAP[c.region].name} ${TRAVEL_MODES[c.travelMode].label} ${PROFESSION_LEVELS[c.profession - 1].title} ${c.id} ${c.buildingId} ${kind} ${offer} ${OFFER_LABELS[offer]}`.toLowerCase();
 }
 
 /** Jobs that match the region filter, the status filter and every search word. */
@@ -3543,6 +3868,7 @@ function hubFilteredJobs(): ContractDef[] {
       const locked = hubJobLock(c) !== null;
       if (hubStatusFilter === 'open' ? locked : !locked) return false;
     }
+    if (hubOfferFilter !== 'all' && (c.offer ?? 'fair') !== hubOfferFilter) return false;
     if (terms.length) {
       const hay = hubHaystack(c);
       if (!terms.every((term) => hay.includes(term))) return false;
@@ -3555,6 +3881,7 @@ function hubFilteredJobs(): ContractDef[] {
 function hubToolsHtml(): string {
   const regionOptions = `<option value="all"${hubAllRegions ? ' selected' : ''}>All regions</option>${REGIONS.map((r) => `<option value="${r.id}"${!hubAllRegions && hubRegion === r.id ? ' selected' : ''}>${escapeHtml(r.name)}</option>`).join('')}`;
   const statusOptions: Array<[string, string]> = [['all', 'All jobs'], ['open', 'Open now'], ['locked', 'Locked']];
+  const offerOptions: Array<[string, string]> = [['all', 'All offers'], ['gold', 'Gold client'], ['fair', 'Fair terms'], ['risky', 'Risky client']];
   return `
     <div class="hub-tools" role="search" aria-label="Search and filter jobs">
       <div class="hub-search">
@@ -3564,29 +3891,42 @@ function hubToolsHtml(): string {
       </div>
       <label class="hub-select"><span>REGION</span><select data-hub-filter="region" aria-label="Filter jobs by region">${regionOptions}</select></label>
       <label class="hub-select"><span>SHOW</span><select data-hub-filter="status" aria-label="Filter jobs by status">${statusOptions.map(([value, label]) => `<option value="${value}"${hubStatusFilter === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+      <label class="hub-select"><span>OFFER</span><select data-hub-filter="offer" aria-label="Filter jobs by offer type">${offerOptions.map(([value, label]) => `<option value="${value}"${hubOfferFilter === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
     </div>`;
 }
 
 function hubJobRowHtml(c: ContractDef, showRegion = false): string {
-  const site = libraryMap.get(c.buildingId)?.name ?? c.siteName;
+  const site = c.kind === 'street' ? c.siteName : libraryMap.get(c.buildingId)?.name ?? c.siteName;
   const lock = hubJobLock(c);
   const cur = currencyForLocation(c.location);
   const travel = TRAVEL_MODES[c.travelMode].label;
   const free = (v: number): string => (v > 0 ? moneyIn(v, cur) : 'Free');
   const booking = jobBookingCost(c);
+  const costs = jobCosts(c);
+  const offer = c.offer ?? 'fair';
   const label = lock ? 'Locked' : booking > 0 ? `Book · ${money(booking)}` : 'Start · Free';
+  const streetChip = c.kind === 'street'
+    ? `<span class="job-chip street">Street · ${c.buildingIds?.length ?? 1} buildings${c.propIds?.length ? ` + ${c.propIds.length} objects` : ''}</span>`
+    : '';
+  const clauseChips = [
+    costs.signingBonus > 0 ? `<span class="job-chip clause good">Signing +${moneyIn(costs.signingBonus, cur)}</span>` : '',
+    costs.breachPenalty > 0 ? `<span class="job-chip clause bad">Breach −${moneyIn(costs.breachPenalty, cur)}</span>` : '',
+    (c.overhead ?? 0) > 0 ? `<span class="job-chip clause bad">Clause overhead ${moneyIn(c.overhead ?? 0, cur)}</span>` : '',
+  ].join('');
   return `
-    <article class="hub-job${lock ? ' is-locked' : ''}">
+    <article class="hub-job offer-${offer}${lock ? ' is-locked' : ''}">
       <div class="hub-job-main">
         <span class="hub-job-place">${showRegion ? `${escapeHtml(REGION_MAP[c.region].name)} · ` : ''}${escapeHtml(c.location)}</span>
-        <h6>${escapeHtml(site)}</h6>
+        <h6>${escapeHtml(site)} <span class="hub-offer-badge offer-${offer}">${escapeHtml(OFFER_LABELS[offer].toUpperCase())}</span></h6>
         <small>${escapeHtml(c.client)} · Complexity ${starsHtml(c.complexity)}</small>
         <div class="hub-job-chips">
+          ${streetChip}
           <span class="job-chip travel">${escapeHtml(travel)} · ${c.travelMiles.toLocaleString('en-US')} mi</span>
-          <span class="job-chip">Travel ${free(c.travelCost)}</span>
-          <span class="job-chip">Setup ${free(c.setupCost)}</span>
-          <span class="job-chip">Teardown ${free(c.teardownCost)}</span>
+          <span class="job-chip">Travel ${free(costs.travel)}</span>
+          <span class="job-chip">Setup ${free(costs.setup)}</span>
+          <span class="job-chip">Teardown ${free(costs.teardown)}</span>
           <span class="job-chip">Target ${c.targetPct}%</span>
+          ${clauseChips}
         </div>
         ${lock ? `<p class="hub-job-lock">${escapeHtml(lock)}</p>` : ''}
       </div>
@@ -3603,7 +3943,7 @@ function hubRegionPanelHtml(): string {
   const open = professionLevel() >= region.unlock;
   const unlockTitle = PROFESSION_LEVELS[region.unlock - 1].title;
   const q = hubQuery.trim();
-  const narrowed = Boolean(q) || hubStatusFilter !== 'all';
+  const narrowed = Boolean(q) || hubStatusFilter !== 'all' || hubOfferFilter !== 'all';
   const scopeTotal = hubAllRegions ? CONTRACTS.length : CONTRACTS.filter((c) => c.region === hubRegion).length;
   const jobs = hubFilteredJobs();
   const shown = jobs.slice(0, hubLimit);
@@ -3628,11 +3968,44 @@ function hubRegionPanelHtml(): string {
     ${remaining > 0 ? `<button class="ghost-btn light hub-more" type="button" data-hub-more>Show ${Math.min(HUB_PAGE, remaining)} more jobs (${remaining} left)</button>` : ''}`;
 }
 
+/** Business risk level shown on the finance board. */
+function businessRisk(overheads: number): { label: string; tone: 'good' | 'watch' | 'bad'; note: string } {
+  const breaches = company.breaches ?? 0;
+  if (company.funds < 1000 || breaches >= 3 || (company.jobsDone > 0 && company.totalNet < 0)) {
+    return { label: 'At risk', tone: 'bad', note: 'The bank cannot cover many jobs. Late fees, fines and breach penalties can push the company under.' };
+  }
+  if (breaches > 0 || company.funds < overheads * 3) {
+    return { label: 'Watch', tone: 'watch', note: `Keep ${money(overheads)} back for overheads on every job. One missed target can cost the company a breach penalty.` };
+  }
+  return { label: 'Stable', tone: 'good', note: `Every job carries ${money(overheads)} of overheads and upkeep. Good-client bonuses build the cash buffer.` };
+}
+
 function companyHubHtml(): string {
   const level = professionLevel();
   const info = HQ_LEVELS[level - 1];
   const nextLevel = HQ_LEVELS[level] ?? null;
   const nextTitle = PROFESSION_LEVELS[level]?.title ?? '';
+  const owned = new Set(company.upgrades);
+  const upkeep = UPGRADES.reduce((s, u) => s + (owned.has(u.id) ? u.upkeep : 0), 0);
+  const overheads = OVERHEAD_BASE + upkeep;
+  const breaches = company.breaches ?? 0;
+  const risk = businessRisk(overheads);
+  const financeHtml = `
+      <div class="hub-finance" aria-label="Company finances">
+        <div class="hub-fin-head">
+          <span class="company-tag">FINANCE</span>
+          <span class="hub-risk tone-${risk.tone}">BUSINESS RISK · ${escapeHtml(risk.label.toUpperCase())}</span>
+        </div>
+        <div class="hub-fin-grid">
+          <div><small>CASH IN BANK</small><b>${money(company.funds)}</b></div>
+          <div><small>LIFETIME NET</small><b class="${company.totalNet >= 0 ? 'pos' : 'neg'}">${signedMoney(company.totalNet)}</b></div>
+          <div><small>JOBS SETTLED</small><b>${company.jobsDone}</b></div>
+          <div><small>BREACHES</small><b class="${breaches > 0 ? 'neg' : ''}">${breaches}</b></div>
+          <div><small>OVERHEADS / JOB</small><b>${money(overheads)}</b></div>
+          <div><small>ASSET UPKEEP / JOB</small><b>${money(upkeep)}</b></div>
+        </div>
+        <p class="hub-fin-note">${escapeHtml(risk.note)}</p>
+      </div>`;
   return `
     <section class="company-hub" aria-label="Destruction Company HQ">
       <div class="hub-title">
@@ -3648,13 +4021,15 @@ function companyHubHtml(): string {
           <div class="hub-yard-stats">
             <span><small>DEPOT</small><b>${escapeHtml(info.depot)}</b></span>
             <span><small>CREW</small><b>${info.crew} on the books</b></span>
-            <span><small>LORRIES</small><b>${info.lorries} in the yard</b></span>
+            <span><small>CLEAN-UP</small><b>${owned.has('cleanup') ? '2 shifts · 3 sweepers' : '1 shift · 2 sweepers'}</b></span>
+            <span><small>LORRIES</small><b>${info.lorries + (owned.has('flatbed') ? 1 : 0) + (owned.has('skip-lorry') ? 1 : 0)} in the yard</b></span>
             <span><small>CRANES</small><b>${info.cranes > 0 ? `${info.cranes} yard crane${info.cranes === 1 ? '' : 's'}` : 'Hired per job'}</b></span>
           </div>
           <p class="hub-growth">${nextLevel ? `At <b>${escapeHtml(nextTitle)}</b> the yard grows: ${escapeHtml(nextLevel.growth)}.` : 'Top rank reached. Every bay, lorry and crane is in the yard.'}</p>
         </div>
         ${careerPathHtml()}
       </div>
+      ${financeHtml}
       <div class="hub-map-block">
         <div class="hub-block-head">
           <span class="company-tag">JOBS MAP</span>
@@ -3683,6 +4058,8 @@ function syncHubRegion(scope: ParentNode = document, activeInput: HTMLInputEleme
     if (regionSelect) regionSelect.value = hubAllRegions ? 'all' : hubRegion;
     const statusSelect = host.querySelector<HTMLSelectElement>('[data-hub-filter="status"]');
     if (statusSelect) statusSelect.value = hubStatusFilter;
+    const offerSelect = host.querySelector<HTMLSelectElement>('[data-hub-filter="offer"]');
+    if (offerSelect) offerSelect.value = hubOfferFilter;
     host.querySelectorAll<HTMLButtonElement>('[data-hub-clear]').forEach((btn) => {
       btn.hidden = hubQuery.length === 0;
     });
@@ -3731,6 +4108,12 @@ function onHubToolChange(target: EventTarget | null): boolean {
     syncHubRegion();
     return true;
   }
+  if (kind === 'offer') {
+    hubOfferFilter = target.value === 'gold' || target.value === 'fair' || target.value === 'risky' ? target.value : 'all';
+    hubLimit = HUB_PAGE;
+    syncHubRegion();
+    return true;
+  }
   return false;
 }
 
@@ -3745,6 +4128,7 @@ function clearHubSearch(rootEl?: HTMLElement | null): void {
 function resetHubFilters(): void {
   hubQuery = '';
   hubStatusFilter = 'all';
+  hubOfferFilter = 'all';
   hubAllRegions = false;
   hubLimit = HUB_PAGE;
   syncHubRegion();
@@ -3808,32 +4192,38 @@ function renderCompanyPanel(): void {
     const phase = activeContract.phase;
     const phaseTag = phase === 'travel' ? `TRAVELLING · ${travel.toUpperCase()}` : phase === 'setup' ? 'SITE SETUP' : 'LIVE CONTRACT · DEMOLITION';
     const cost = (v: number): string => (v > 0 ? jobSignedMoney(c, -v) : 'Free');
+    const jc = jobCosts(c);
+    const offer = c.offer ?? 'fair';
     body = `
       ${careerPathHtml()}
       <div class="contract-live">
         <div class="contract-job-row">
           <span class="contract-tag">${phaseTag}</span>
           <b>${escapeHtml(c.client)}</b>
-          <small>${escapeHtml(activeContract.bpName)} · ${escapeHtml(region.name)} · ${escapeHtml(c.location)} · ${escapeHtml(travel)} ${c.travelMiles.toLocaleString('en-US')} mi</small>
+          <small>${escapeHtml(activeContract.bpName)} · ${escapeHtml(region.name)} · ${escapeHtml(c.location)} · ${escapeHtml(travel)} ${c.travelMiles.toLocaleString('en-US')} mi · <span class="hub-offer-badge offer-${offer}">${escapeHtml(OFFER_LABELS[offer].toUpperCase())}</span></small>
         </div>
-        <div class="contract-metrics">
+        <div class="contract-metrics four">
           <div><small>TIME LEFT</small><b id="cClock">--:--</b></div>
-          <div><small>TOPPLE TARGET</small><b id="cTarget">0 / ${c.targetPct}%</b></div>
+          <div><small>TARGET</small><b id="cTarget">0 / ${c.targetPct}%</b></div>
           <div><small>DEBRIS OUT</small><b id="cDebris">0</b></div>
+          <div><small>CLEARED</small><b id="cCleared">0</b></div>
         </div>
         <div class="contract-meter"><span id="cFill"></span><i id="cMark" style="left:${c.targetPct}%"></i></div>
         <div class="contract-ledger">
           <span><i>Destruction pay</i><b id="cGross">£0</b></span>
-          <span><i>Completion bonus</i><b id="cBonus">£0</b></span>
-          <span><i>Travel · ${escapeHtml(travel)} ${c.travelMiles.toLocaleString('en-US')} mi (paid)</i><b>${cost(c.travelCost)}</b></span>
-          <span><i>Site setup (paid)</i><b>${cost(c.setupCost)}</b></span>
-          <span><i>Equipment teardown</i><b>${cost(c.teardownCost)}</b></span>
+          <span><i>Completion bonus (on time)</i><b id="cBonus">£0</b></span>
+          ${jc.signingBonus > 0 ? `<span><i>Signing bonus (on completion)</i><b id="cSigning">£0</b></span>` : ''}
+          <span><i>Travel · ${escapeHtml(travel)} ${c.travelMiles.toLocaleString('en-US')} mi (paid)</i><b>${cost(jc.travel)}</b></span>
+          <span><i>Site setup (paid)</i><b>${cost(jc.setup)}</b></span>
+          <span><i>Equipment teardown</i><b>${cost(jc.teardown)}</b></span>
           <span><i>Crew wages</i><b id="cCrew">£0</b></span>
           <span><i>Debris fines</i><b id="cFines">£0</b></span>
           <span><i>Late fee</i><b id="cLate">£0</b></span>
+          <span><i>Overheads &amp; upkeep</i><b id="cOverhead">£0</b></span>
+          ${jc.breachPenalty > 0 ? `<span><i>Breach penalty (if target missed)</i><b id="cBreach">£0</b></span>` : ''}
           <span class="net"><i>Net if settled now</i><b id="cNet">£0</b></span>
         </div>
-        <p class="contract-note">${phase === 'demolish' ? 'Debris stays inside the amber boundary. Late handover and stray blocks cut the payout.' : phase === 'travel' ? 'The crew is on the way. Travel and setup fees are already paid.' : 'Build the crane to start the demolition. The clock has not started yet.'}</p>
+        <p class="contract-note">${phase === 'demolish' ? 'Debris stays inside the amber boundary. The clean-up crew sweeps stray blocks into the skip. Late handover, missed target and stray blocks cut the payout.' : phase === 'travel' ? 'The crew is on the way. Travel and setup fees are already paid.' : 'Build the crane to start the demolition. The clock has not started yet.'}</p>
         <div class="contract-actions">
           <button class="primary-btn compact" type="button" data-contract="finish" ${phase !== 'demolish' ? 'disabled' : ''}>Finish &amp; settle</button>
           <button class="ghost-btn light" type="button" data-contract="cancel">Cancel job</button>
@@ -3847,21 +4237,27 @@ function renderCompanyPanel(): void {
     const lastBar = lastInfo
       ? `<div class="contract-last"><span>Last job · ${escapeHtml(lastInfo.siteName)} · ${Math.round(lastInfo.pct * 100)}%</span><b class="${lastInfo.net >= 0 ? 'pos' : 'neg'}">${signedMoneyIn(lastInfo.net, lastCur)} net</b></div>`
       : '';
-    const upgradeRows = UPGRADES.map((u) => {
-      const has = owned.has(u.id);
-      const can = funds >= u.cost;
-      return `
-        <div class="upgrade-card${has ? ' is-owned' : ''}">
-          <div class="upgrade-head"><b>${escapeHtml(u.name)}</b><span>${escapeHtml(u.effect)}</span></div>
-          <p>${escapeHtml(u.role)} · ${escapeHtml(u.blurb)}</p>
-          <small>${has ? 'On the payroll' : `One-time cost ${money(u.cost)}`}</small>
-          <button class="ghost-btn light upgrade-buy" type="button" data-contract="upgrade" data-upgrade-id="${u.id}" ${has || !can ? 'disabled' : ''}>${has ? 'Hired' : can ? `Hire · ${money(u.cost)}` : `Need ${money(u.cost - funds)} more`}</button>
-        </div>`;
+    const upgradeGroupsHtml = UPGRADE_GROUPS.map((grp) => {
+      const rows = UPGRADES.filter((u) => u.group === grp.id).map((u) => {
+        const has = owned.has(u.id);
+        const can = funds >= u.cost;
+        const isVehicle = u.group === 'vehicle';
+        const verb = isVehicle ? 'Buy' : 'Hire';
+        const done = isVehicle ? 'Owned' : 'Hired';
+        return `
+          <div class="upgrade-card${has ? ' is-owned' : ''}">
+            <div class="upgrade-head"><b>${escapeHtml(u.name)}</b><span>${escapeHtml(u.effect)}</span></div>
+            <p>${escapeHtml(u.role)} · ${escapeHtml(u.blurb)}</p>
+            <small>${has ? `On the payroll · upkeep ${money(u.upkeep)}/job` : `One-time cost ${money(u.cost)} · upkeep ${money(u.upkeep)}/job`}</small>
+            <button class="ghost-btn light upgrade-buy" type="button" data-contract="upgrade" data-upgrade-id="${u.id}" ${has || !can ? 'disabled' : ''}>${has ? done : can ? `${verb} · ${money(u.cost)}` : `Need ${money(u.cost - funds)} more`}</button>
+          </div>`;
+      }).join('');
+      return `<div class="upgrade-group" data-upgrade-group="${grp.id}"><h6>${grp.label}</h6><p class="upgrade-group-note">${grp.note}</p><div class="upgrade-list">${rows}</div></div>`;
     }).join('');
     const upgradesHtml = `
       <details class="company-upgrades">
-        <summary><span>CREW &amp; KIT</span><b>${owned.size}/${UPGRADES.length} hired</b></summary>
-        <div class="upgrade-list">${upgradeRows}</div>
+        <summary><span>CREW, KIT &amp; VEHICLES</span><b>${owned.size}/${UPGRADES.length} owned</b></summary>
+        ${upgradeGroupsHtml}
       </details>`;
     body = `<div id="companyHub" data-hub-root>${companyHubHtml()}</div>${lastBar}${upgradesHtml}`;
   }
@@ -3874,7 +4270,7 @@ function renderCompanyPanel(): void {
       <div class="company-funds">
         <small>COMPANY FUNDS</small>
         <b id="companyFunds">${money(funds)}</b>
-        <span>Level ${career.level} · ${escapeHtml(career.title)} · ${company.jobsDone} job${company.jobsDone === 1 ? '' : 's'}</span>
+        <span>Level ${career.level} · ${escapeHtml(career.title)} · ${company.jobsDone} job${company.jobsDone === 1 ? '' : 's'} · ${company.breaches ?? 0} breach${(company.breaches ?? 0) === 1 ? '' : 'es'}</span>
         <em class="${company.totalNet >= 0 ? 'pos' : 'neg'}">Lifetime ${signedMoney(company.totalNet)}</em>
       </div>
     </div>
@@ -3893,7 +4289,7 @@ function buyUpgrade(id: string): boolean {
   company.upgrades.push(id);
   saveCompanyState();
   renderCompanyPanel();
-  showToast(`${up.name} hired. Effect: ${up.effect}.`, 'success');
+  showToast(`${up.name} ${up.group === 'vehicle' ? 'bought' : 'hired'}. Effect: ${up.effect}. Upkeep ${money(up.upkeep)} per job.`, 'success');
   audio?.build();
   return true;
 }
@@ -3942,6 +4338,12 @@ function showPhaseOverlay(kind: JobPhase, settlement?: ContractSettlement): void
   const region = REGION_MAP[def.region];
   const travel = TRAVEL_MODES[def.travelMode];
   const free = (v: number): string => (v > 0 ? jobSignedMoney(def, -v) : 'Free');
+  const jc = jobCosts(def);
+  const clauseLines = [
+    jc.signingBonus > 0 ? `<span><i>Signing bonus (on completion)</i><b>${jobSignedMoney(def, jc.signingBonus)}</b></span>` : '',
+    jc.breachPenalty > 0 ? `<span><i>Breach penalty (if target missed)</i><b>${jobSignedMoney(def, -jc.breachPenalty)}</b></span>` : '',
+    (def.overhead ?? 0) > 0 ? `<span><i>Client clause overhead</i><b>${jobSignedMoney(def, -(def.overhead ?? 0))}</b></span>` : '',
+  ].join('');
   card.dataset.phase = kind;
   card.dataset.mode = def.travelMode;
   scene.innerHTML = phaseSceneHtml(kind, def);
@@ -3953,8 +4355,8 @@ function showPhaseOverlay(kind: JobPhase, settlement?: ContractSettlement): void
     title.textContent = travel.title;
     text.textContent = `${def.siteName} is ${def.travelMiles.toLocaleString('en-US')} miles from Helios House HQ in ${def.location}. ${travel.note}`;
     route.innerHTML = `<span>Helios House HQ</span><i><b></b></i><span>${escapeHtml(def.location)}</span>`;
-    checks.innerHTML = `<span class="phase-line"><i>Region</i><b>${escapeHtml(region.name)}</b></span><span class="phase-line"><i>Mode</i><b>${escapeHtml(travel.label)} · ${def.travelMiles.toLocaleString('en-US')} mi</b></span><span class="phase-line"><i>Paid on booking</i><b>Travel ${jobMoney(def, def.travelCost)} + setup ${jobMoney(def, def.setupCost)}</b></span>`;
-    costs.innerHTML = `<span><i>Travel · ${escapeHtml(travel.label)}</i><b>${free(def.travelCost)}</b></span><span><i>Site setup</i><b>${free(def.setupCost)}</b></span><span><i>Equipment teardown (later)</i><b>${free(def.teardownCost)}</b></span><span class="net"><i>Booking total</i><b>${jobSignedMoney(def, -jobBookingCost(def))}</b></span>`;
+    checks.innerHTML = `<span class="phase-line"><i>Region</i><b>${escapeHtml(region.name)}</b></span><span class="phase-line"><i>Mode</i><b>${escapeHtml(travel.label)} · ${def.travelMiles.toLocaleString('en-US')} mi</b></span><span class="phase-line"><i>Offer</i><b>${escapeHtml(OFFER_LABELS[def.offer ?? 'fair'])}</b></span><span class="phase-line"><i>Paid on booking</i><b>Travel ${jobMoney(def, jc.travel)} + setup ${jobMoney(def, jc.setup)}</b></span>`;
+    costs.innerHTML = `<span><i>Travel · ${escapeHtml(travel.label)}</i><b>${free(jc.travel)}</b></span><span><i>Site setup</i><b>${free(jc.setup)}</b></span><span><i>Equipment teardown (later)</i><b>${free(jc.teardown)}</b></span>${clauseLines}<span><i>Overheads &amp; upkeep (later)</i><b>${jobSignedMoney(def, -jc.overhead)}</b></span><span class="net"><i>Booking total</i><b>${jobSignedMoney(def, -jc.booking)}</b></span>`;
     nextLabel = 'Arrive at site';
   } else if (kind === 'setup') {
     tag.textContent = 'SITE SETUP';
@@ -3962,7 +4364,7 @@ function showPhaseOverlay(kind: JobPhase, settlement?: ContractSettlement): void
     text.textContent = `Crews raise the crane, fence the containment zone and brief the team at ${def.siteName}.`;
     route.innerHTML = `<span>${escapeHtml(region.name)}</span><i><b></b></i><span>${escapeHtml(def.location)}</span>`;
     checks.innerHTML = '<ul class="phase-checks"><li style="--d:.1s">Crane rig raised and ball hung</li><li style="--d:.45s">Containment fence and debris netting set</li><li style="--d:.8s">Crew safety briefing complete</li></ul>';
-    costs.innerHTML = `<span><i>Travel &amp; setup paid</i><b>${jobSignedMoney(def, -jobBookingCost(def))}</b></span><span><i>Deadline</i><b>${def.deadlineSec}s</b></span><span><i>Target</i><b>${def.targetPct}%</b></span><span class="net"><i>Full payout</i><b>${jobMoney(def, def.payout)}</b></span>`;
+    costs.innerHTML = `<span><i>Travel &amp; setup paid</i><b>${jobSignedMoney(def, -jc.booking)}</b></span><span><i>Deadline</i><b>${def.deadlineSec}s</b></span><span><i>Target</i><b>${def.targetPct}%</b></span>${clauseLines}<span><i>Overheads &amp; upkeep (later)</i><b>${jobSignedMoney(def, -jc.overhead)}</b></span><span class="net"><i>Full payout</i><b>${jobMoney(def, def.payout)}</b></span>`;
     nextLabel = 'Start demolition';
   } else if (kind === 'teardown' && settlement) {
     tag.textContent = 'SITE TEARDOWN';
@@ -3971,7 +4373,7 @@ function showPhaseOverlay(kind: JobPhase, settlement?: ContractSettlement): void
     route.innerHTML = `<span>${escapeHtml(def.siteName)}</span><i><b></b></i><span>Helios House HQ</span>`;
     checks.innerHTML = '<ul class="phase-checks"><li style="--d:.1s">Crane and wrecking ball loaded</li><li style="--d:.45s">Fencing and netting removed</li><li style="--d:.8s">Site handed back to the client</li></ul>';
     const q = settlement.quote;
-    costs.innerHTML = `<span><i>Travel &amp; setup (paid)</i><b>${jobSignedMoney(def, -(q.travel + q.setup))}</b></span><span><i>Equipment teardown</i><b>${free(q.teardown)}</b></span><span><i>Crew, fines &amp; late fee</i><b>${jobSignedMoney(def, -(q.crew + q.fines + q.lateFee))}</b></span><span class="net"><i>Net settlement</i><b class="${q.net >= 0 ? 'pos' : 'neg'}">${jobSignedMoney(def, q.net)}</b></span>`;
+    costs.innerHTML = `<span><i>Travel &amp; setup (paid)</i><b>${jobSignedMoney(def, -(q.travel + q.setup))}</b></span><span><i>Equipment teardown</i><b>${free(q.teardown)}</b></span><span><i>Crew, fines, late fee &amp; overheads</i><b>${jobSignedMoney(def, -(q.crew + q.fines + q.lateFee + q.overhead))}</b></span>${q.signingBonus > 0 ? `<span><i>Signing bonus</i><b>${jobSignedMoney(def, q.signingBonus)}</b></span>` : ''}${q.breachPenalty > 0 ? `<span><i>Breach penalty</i><b>${jobSignedMoney(def, -q.breachPenalty)}</b></span>` : ''}<span class="net"><i>Net settlement</i><b class="${q.net >= 0 ? 'pos' : 'neg'}">${jobSignedMoney(def, q.net)}</b></span>`;
     nextLabel = 'View settlement';
   } else {
     return;
@@ -4157,23 +4559,74 @@ function completeTeardown(): boolean {
   return true;
 }
 
+const contractBpCache = new Map<string, Blueprint>();
+
+/** Blueprint for a contract: the single building, or a merged street of buildings placed side by side. */
+function contractBlueprint(def: ContractDef): Blueprint | undefined {
+  if (def.kind !== 'street' || !def.buildingIds?.length) return libraryMap.get(def.buildingId);
+  const cached = contractBpCache.get(def.id);
+  if (cached) return cached;
+  const all = def.buildingIds
+    .map((id) => libraryMap.get(id))
+    .filter((b): b is Blueprint => Boolean(b && b.category === 'building'));
+  if (!all.length) return undefined;
+  const leadUnit = all[0].unit;
+  // Keep the street on the pad: fit buildings side by side with a 2-cell pavement gap.
+  const STREET_GAP = 2;
+  const MAX_W = 27;
+  const MAX_D = 10.8;
+  const chosen: Blueprint[] = [all[0]];
+  let width = all[0].size[0] * all[0].unit;
+  for (const b of all.slice(1)) {
+    const w = b.size[0] * b.unit;
+    const d = b.size[2] * b.unit;
+    if (d > MAX_D) continue;
+    if (width + STREET_GAP * leadUnit + w > MAX_W) continue;
+    chosen.push(b);
+    width += STREET_GAP * leadUnit + w;
+  }
+  if (chosen.length === 1) return chosen[0];
+  const cells: Blueprint['cells'] = [];
+  let cursor = 0;
+  let maxY = 0;
+  let maxZ = 0;
+  for (const b of chosen) {
+    const k = Math.max(1, Math.round(b.unit / leadUnit));
+    for (const c of b.cells) {
+      const x = c.x * k + cursor;
+      const y = c.y * k;
+      const z = c.z * k;
+      cells.push({ x, y, z, mat: c.mat, color: c.color });
+      if (y + 1 > maxY) maxY = y + 1;
+      if (z + 1 > maxZ) maxZ = z + 1;
+    }
+    cursor += b.size[0] * k + STREET_GAP;
+  }
+  const merged: Blueprint = {
+    id: def.id,
+    name: def.siteName,
+    category: 'building',
+    description: def.brief,
+    unit: leadUnit,
+    cells,
+    size: [Math.max(1, cursor - STREET_GAP), Math.max(1, maxY), Math.max(1, maxZ)],
+    target: 0.85,
+    tags: ['street'],
+  };
+  contractBpCache.set(def.id, merged);
+  return merged;
+}
+
 function startContract(id: string): boolean {
   const def = CONTRACTS.find((c) => c.id === id);
   if (!def || !game || activeContract || pendingSettlement) return false;
-  if (professionLevel() < def.profession) {
-    showToast(`${def.siteName} needs profession ${PROFESSION_LEVELS[def.profession - 1].title}. Complete more jobs to advance.`, 'warn');
-    return false;
-  }
-  if (company.funds < def.minFunds) {
-    showToast(`${def.siteName} needs ${money(def.minFunds - company.funds)} more company funds before you can bid.`, 'warn');
+  const lock = jobLockReason(def);
+  if (lock) {
+    showToast(`${def.siteName}: ${lock}.`, 'warn');
     return false;
   }
   const booking = jobBookingCost(def);
-  if (company.funds < booking) {
-    showToast(`Booking ${def.siteName} needs ${money(booking - company.funds)} more (travel ${money(def.travelCost)} + setup ${money(def.setupCost)}).`, 'warn');
-    return false;
-  }
-  const bp = libraryMap.get(def.buildingId);
+  const bp = contractBlueprint(def);
   if (!bp || bp.category !== 'building') {
     showToast('That contract site is not in the library.', 'warn');
     return false;
@@ -4182,17 +4635,25 @@ function startContract(id: string): boolean {
   try {
     closeSettlement();
     hideCelebration();
+    const fundsBefore = company.funds;
     company.funds -= booking;
     saveCompanyState();
     saveActiveContractMarker(def);
     setMode('materials', false);
+    // A contract site starts with only its own buildings and objects.
+    if (game.getExtraCount() > 0) game.clearExtras();
     loadMain(bp, true);
-    activeContract = { def, startMs: 0, bpName: bp.name, phase: 'travel' };
+    activeContract = { def, startMs: 0, bpName: bp.name, phase: 'travel', fundsBefore };
     contractFrozenSec = null;
     contractPausedAt = null;
     contractClockOffset = 0;
     lastDebrisBucket = 0;
     game.setContractContainment(true);
+    // Street contracts also put objects along the pavement.
+    for (const propId of def.propIds ?? []) {
+      const pbp = libraryMap.get(propId);
+      if (pbp && pbp.category !== 'building') game.placeExtra(pbp);
+    }
     // The pad starts empty: the crew builds the crane after the drive.
     game.setInputLocked(true);
     game.setCraneBuildStage(0);
@@ -4200,8 +4661,13 @@ function startContract(id: string): boolean {
     if (lastStats) updateHud(lastStats);
     updateContractUi();
     showPhaseOverlay('travel');
-    const bookingNote = booking > 0 ? `Travel ${jobMoney(def, def.travelCost)} and setup ${jobMoney(def, def.setupCost)} paid.` : 'Free local starter job.';
-    showToast(`Contract signed: ${def.siteName}. ${bookingNote}`, 'success');
+    const jc = jobCosts(def);
+    const clauseNote = [
+      (def.signingBonus ?? 0) > 0 ? `Signing bonus ${jobMoney(def, def.signingBonus ?? 0)} on completion.` : '',
+      (def.breachPenalty ?? 0) > 0 ? `Breach penalty ${jobMoney(def, def.breachPenalty ?? 0)} if the target is missed.` : '',
+    ].filter(Boolean).join(' ');
+    const bookingNote = booking > 0 ? `Travel ${jobMoney(def, jc.travel)} and setup ${jobMoney(def, jc.setup)} paid.` : 'Free local starter job.';
+    showToast(`Contract signed: ${def.siteName} (${OFFER_LABELS[def.offer ?? 'fair']}). ${bookingNote}${clauseNote ? ` ${clauseNote}` : ''}`, 'success');
   } catch {
     company.funds += booking;
     saveCompanyState();
@@ -4234,20 +4700,24 @@ function finishContract(reason: 'target' | 'manual'): ContractSettlement | null 
   const quote = contractQuote(def, pct, elapsed, escaped, escapeDistance);
   const earlyByChoice = reason === 'manual' && !quote.reached;
   const flag: ContractSettlement['flag'] = quote.lateSec > 0 ? 'late' : earlyByChoice ? 'early' : 'complete';
-  // Travel and setup were paid on booking. Pay teardown and the remaining balance here.
-  company.funds = Math.max(0, company.funds + quote.gross + quote.bonus - quote.crew - quote.fines - quote.lateFee - quote.teardown);
+  // Travel and setup were paid on booking. Set the bank to cash-before-booking + job net so the
+  // change over the whole job always equals the net shown on the settlement card. Debt is allowed.
+  const fundsBefore = activeContract.fundsBefore;
+  company.funds = fundsBefore + quote.net;
   company.jobsDone += 1;
+  if (quote.breachPenalty > 0) company.breaches = (company.breaches ?? 0) + 1;
   company.totalNet += quote.net;
   company.bestNet = Math.max(company.bestNet, quote.net);
   company.lastJob = { siteName: def.siteName, pct, net: quote.net, currency: currencyForLocation(def.location).code };
   saveCompanyState();
   clearActiveContractMarker();
-  const settlement: ContractSettlement = { def, bpName, elapsed, pct, escaped, escapeDistance, quote, flag, fundsAfter: company.funds };
+  const settlement: ContractSettlement = { def, bpName, elapsed, pct, escaped, escapeDistance, quote, flag, fundsBefore, fundsAfter: company.funds };
   activeContract = null;
   contractFrozenSec = null;
   contractPausedAt = null;
   contractClockOffset = 0;
   game?.setContractContainment(false);
+  if (def.propIds?.length && game?.getExtraCount()) game.clearExtras();
   document.getElementById('contractHud')?.classList.add('is-hidden');
   lastSettlement = settlement;
   pendingSettlement = settlement;
@@ -4261,6 +4731,7 @@ function finishContract(reason: 'target' | 'manual'): ContractSettlement | null 
 
 function voidContract(message?: string): void {
   if (!activeContract) return;
+  if (activeContract.def.propIds?.length && game?.getExtraCount()) game.clearExtras();
   activeContract = null;
   clearPendingContractFinish();
   contractFrozenSec = null;
@@ -4306,17 +4777,24 @@ function showSettlement(s: ContractSettlement): void {
   if (s.quote.bonus > 0) {
     lines.push(['On-time completion bonus', `${Math.round(s.def.completionBonus * 100)}% of full payout`, s.quote.bonus]);
   }
+  if (s.quote.signingBonus > 0) {
+    lines.push(['Signing bonus', `${OFFER_LABELS[s.def.offer ?? 'fair']} · paid on completion`, s.quote.signingBonus]);
+  }
   if (s.def.travelCost > 0) {
-    lines.push(['Travel', `${travelMode} · ${s.def.travelMiles.toLocaleString('en-US')} mi from Helios House HQ (paid on booking)`, -s.def.travelCost]);
+    lines.push(['Travel', `${travelMode} · ${s.def.travelMiles.toLocaleString('en-US')} mi from Helios House HQ (charged once, on booking)`, -s.quote.travel]);
   }
   if (s.def.setupCost > 0) {
-    lines.push(['Setup cost', 'Crane and site setup (paid on booking)', -s.def.setupCost]);
+    lines.push(['Setup cost', 'Crane and site setup (charged once, on booking)', -s.quote.setup]);
   }
   if (s.def.teardownCost > 0) {
-    lines.push(['Equipment teardown', 'Pack-up, crane fold and load-out', -s.def.teardownCost]);
+    lines.push(['Equipment teardown', 'Pack-up, crane fold and load-out', -s.quote.teardown]);
   }
   if (s.def.travelCost + s.def.setupCost + s.def.teardownCost === 0) {
     lines.push(['Travel, setup & teardown', 'Free local starter job', 0]);
+  }
+  lines.push(['Overheads & asset upkeep', `Office, client clause and payroll upkeep${owned.size ? ` · ${owned.size} hire${owned.size === 1 ? '' : 's'} and vehicle${owned.size === 1 ? '' : 's'}` : ''}`, -s.quote.overhead]);
+  if (s.quote.breachPenalty > 0) {
+    lines.push(['Breach penalty', `Target ${s.def.targetPct}% missed · ${OFFER_LABELS[s.def.offer ?? 'fair']}`, -s.quote.breachPenalty]);
   }
   lines.push(
     [
@@ -4326,7 +4804,7 @@ function showSettlement(s: ContractSettlement): void {
     ],
     [
       'Debris fines',
-      `${s.escaped} block${s.escaped === 1 ? '' : 's'} × ${money(s.def.debrisFine * DEBRIS_FINE_BLOCK_MULT)} + ${money(s.def.debrisFine * DEBRIS_FINE_METRE_MULT)}/m past the line${owned.has('netting') ? ' · Safety Netting' : ''}`,
+      `${s.escaped} block${s.escaped === 1 ? '' : 's'} × ${money(s.def.debrisFine * DEBRIS_FINE_BLOCK_MULT)} + ${money(s.def.debrisFine * DEBRIS_FINE_METRE_MULT)}/m past the line${owned.has('netting') ? ' · Safety Netting' : ''}${owned.has('cleanup') ? ' · Second Clean-up Shift' : ''}`,
       -s.quote.fines,
     ],
   );
@@ -4343,7 +4821,10 @@ function showSettlement(s: ContractSettlement): void {
   const net = el('#settleNet');
   net.textContent = signedMoneyIn(s.quote.net, cur);
   net.className = s.quote.net >= 0 ? 'pos' : 'neg';
-  el('#settleBalance').textContent = money(s.fundsAfter);
+  el('#settleBefore').textContent = money(s.fundsBefore);
+  const balance = el('#settleBalance');
+  balance.textContent = money(s.fundsAfter);
+  balance.classList.toggle('neg', s.fundsAfter < 0);
   settlementOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   settlementOpen = true;
   el('#settlement').classList.remove('is-hidden');
@@ -6226,7 +6707,7 @@ async function boot(): Promise<void> {
       },
       company: {
         state: () => {
-          const containment = game?.getContainmentState() ?? { escaped: 0, escapeDistance: 0 };
+          const containment = game?.getContainmentState() ?? { escaped: 0, escapeDistance: 0, cleared: 0 };
           const escaped = containment.escaped;
           const elapsed = contractElapsedSec();
           return {
@@ -6235,6 +6716,8 @@ async function boot(): Promise<void> {
             totalNet: company.totalNet,
             bestNet: company.bestNet,
             upgrades: [...company.upgrades],
+            breaches: company.breaches ?? 0,
+            upgradeCatalog: UPGRADES.map((u) => ({ id: u.id, group: u.group, cost: u.cost, upkeep: u.upkeep })),
             lastJob: company.lastJob ?? null,
             rank: companyRank(),
             profession: professionLevel(),
@@ -6275,6 +6758,13 @@ async function boot(): Promise<void> {
               complexity: c.complexity,
               deadlineSec: c.deadlineSec,
               targetPct: c.targetPct,
+              kind: c.kind ?? 'building',
+              buildingIds: c.buildingIds ?? [c.buildingId],
+              propIds: c.propIds ?? [],
+              offer: c.offer ?? 'fair',
+              signingBonus: c.signingBonus ?? 0,
+              breachPenalty: c.breachPenalty ?? 0,
+              overhead: c.overhead ?? 0,
             })),
           };
         },
@@ -6290,6 +6780,7 @@ async function boot(): Promise<void> {
             allRegions: hubAllRegions,
             query: hubQuery,
             status: hubStatusFilter,
+            offer: hubOfferFilter,
             limit: hubLimit,
             level,
             yard: HQ_LEVELS[level - 1],
@@ -6325,6 +6816,12 @@ async function boot(): Promise<void> {
         },
         filterStatus: (status: string) => {
           hubStatusFilter = status === 'open' || status === 'locked' ? status : 'all';
+          hubLimit = HUB_PAGE;
+          syncHubRegion();
+          return hubFilteredJobs().length;
+        },
+        filterOffer: (offer: string) => {
+          hubOfferFilter = offer === 'gold' || offer === 'fair' || offer === 'risky' ? offer : 'all';
           hubLimit = HUB_PAGE;
           syncHubRegion();
           return hubFilteredJobs().length;
