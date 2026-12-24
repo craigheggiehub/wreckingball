@@ -87,7 +87,7 @@ function albertEinstein(): Blueprint {
     'albert-einstein',
     'Albert Einstein',
     'Albert Einstein in a grey suit, with wild white hair and a white moustache.',
-    0.44,
+    0.18,
     v,
   );
 }
@@ -140,7 +140,7 @@ function marieCurie(): Blueprint {
     'marie-curie',
     'Marie Curie',
     'Marie Curie in a long dark dress, holding a glowing blue vial.',
-    0.44,
+    0.18,
     v,
   );
 }
@@ -191,7 +191,7 @@ function williamShakespeare(): Blueprint {
     'william-shakespeare',
     'William Shakespeare',
     'William Shakespeare in a burgundy doublet with a white ruff collar and a small brown beard.',
-    0.44,
+    0.18,
     v,
   );
 }
@@ -239,7 +239,7 @@ function leonardoDaVinci(): Blueprint {
     'leonardo-da-vinci',
     'Leonardo da Vinci',
     'Leonardo da Vinci in a red-brown robe, with a long white beard and a soft cap.',
-    0.44,
+    0.18,
     v,
   );
 }
@@ -297,7 +297,7 @@ function cleopatra(): Blueprint {
     'cleopatra',
     'Cleopatra',
     'Cleopatra in a white and gold dress, with braided black hair and a gold headdress.',
-    0.44,
+    0.18,
     v,
   );
 }
@@ -354,7 +354,7 @@ function ameliaEarhart(): Blueprint {
     'amelia-earhart',
     'Amelia Earhart',
     'Amelia Earhart in a brown leather flying jacket, aviator cap, goggles and scarf.',
-    0.44,
+    0.18,
     v,
   );
 }
@@ -406,7 +406,7 @@ function mahatmaGandhi(): Blueprint {
     'mahatma-gandhi',
     'Mahatma Gandhi',
     'Mahatma Gandhi with a bald head and round glasses, wrapped in a white shawl and dhoti.',
-    0.42,
+    0.18,
     v,
   );
 }
@@ -465,7 +465,7 @@ function nelsonMandela(): Blueprint {
     'nelson-mandela',
     'Nelson Mandela',
     'Nelson Mandela in a warm patterned shirt, with short grey hair and a wide smile.',
-    0.44,
+    0.18,
     v,
   );
 }
@@ -526,7 +526,7 @@ function mozart(): Blueprint {
     'mozart',
     'Wolfgang Amadeus Mozart',
     'Mozart in a red coat and white cravat, wearing a powdered white wig with side rolls.',
-    0.44,
+    0.18,
     v,
   );
 }
@@ -594,7 +594,7 @@ function isaacNewton(): Blueprint {
     'isaac-newton',
     'Isaac Newton',
     'Isaac Newton in a dark coat and white cravat, with a long grey wig and a red apple.',
-    0.44,
+    0.18,
     v,
   );
 }

@@ -83,7 +83,7 @@ function sherlockHolmes(): Blueprint {
   fill(v, -5, -5, 21, 23, 1, 3, 'paint', tweed);
   fill(v, 5, 5, 21, 23, 1, 3, 'paint', tweed);
   return tagged(
-    finalize('sherlock-holmes', 'Sherlock Holmes', 'object', 'A detective in a tweed deerstalker cap and coat, holding a magnifying glass.', 0.42, v.cells()),
+    finalize('sherlock-holmes', 'Sherlock Holmes', 'object', 'A detective in a tweed deerstalker cap and coat, holding a magnifying glass.', 0.16, v.cells()),
     'character',
   );
 }
@@ -140,7 +140,7 @@ function dracula(): Blueprint {
   dot(v, -1, 16, 3, 'paint', '#f7f2e6');
   dot(v, 1, 16, 3, 'paint', '#f7f2e6');
   return tagged(
-    finalize('dracula', 'Dracula', 'object', 'A pale count with slick black hair, a high-collared cape and sharp fangs.', 0.42, v.cells()),
+    finalize('dracula', 'Dracula', 'object', 'A pale count with slick black hair, a high-collared cape and sharp fangs.', 0.16, v.cells()),
     'character',
   );
 }
@@ -183,7 +183,7 @@ function frankensteinMonster(): Blueprint {
   dot(v, 2, 17, 3, 'rubber', INK);
   dot(v, 0, 18, 3, 'rubber', INK);
   return tagged(
-    finalize('frankenstein-monster', "Frankenstein's Monster", 'object', 'A green-skinned giant with neck bolts, a flat head and a dark jacket.', 0.42, v.cells()),
+    finalize('frankenstein-monster', "Frankenstein's Monster", 'object', 'A green-skinned giant with neck bolts, a flat head and a dark jacket.', 0.16, v.cells()),
     'character',
   );
 }
@@ -237,7 +237,7 @@ function robinHood(): Blueprint {
     dot(v, 7, y, 3, 'paint', '#d9d4c8', 0.02);
   }
   return tagged(
-    finalize('robin-hood', 'Robin Hood', 'object', 'An outlaw in a green feathered cap and tunic, holding a tall wooden bow.', 0.42, v.cells()),
+    finalize('robin-hood', 'Robin Hood', 'object', 'An outlaw in a green feathered cap and tunic, holding a tall wooden bow.', 0.16, v.cells()),
     'character',
   );
 }
@@ -296,7 +296,7 @@ function captainHook(): Blueprint {
   fill(v, -5, 5, 23, 23, 3, 3, 'paint', gold);
   dot(v, 0, 25, 3, 'paint', gold);
   return tagged(
-    finalize('captain-hook', 'Captain Hook', 'object', 'A red-coated captain in a big black hat, with a steel hook for a hand.', 0.42, v.cells()),
+    finalize('captain-hook', 'Captain Hook', 'object', 'A red-coated captain in a big black hat, with a steel hook for a hand.', 0.16, v.cells()),
     'character',
   );
 }
@@ -348,7 +348,7 @@ function merlin(): Blueprint {
   for (let y = 2; y <= 25; y++) dot(v, 8, y, 3, 'wood', '#7a5533');
   dot(v, 8, 26, 3, 'glass', '#8fdcff');
   return tagged(
-    finalize('merlin', 'Merlin', 'object', 'A wizard in a pointed blue hat and robe, with a long white beard and staff.', 0.42, v.cells()),
+    finalize('merlin', 'Merlin', 'object', 'A wizard in a pointed blue hat and robe, with a long white beard and staff.', 0.16, v.cells()),
     'character',
   );
 }
@@ -396,7 +396,7 @@ function superHero(): Blueprint {
   dot(v, 0, 17, 3, 'paint', '#8a3a2a');
   dot(v, 1, 17, 3, 'paint', '#8a3a2a');
   return tagged(
-    finalize('superhero', 'Super Hero', 'object', 'A hero in a blue suit with a red cape, yellow belt and blue eye mask.', 0.42, v.cells()),
+    finalize('superhero', 'Super Hero', 'object', 'A hero in a blue suit with a red cape, yellow belt and blue eye mask.', 0.16, v.cells()),
     'character',
   );
 }
@@ -444,7 +444,7 @@ function spaceRanger(): Blueprint {
   dot(v, -2, 21, 3, 'glass', '#8fcbd3');
   dot(v, 2, 19, 3, 'glass', '#8fcbd3');
   return tagged(
-    finalize('space-ranger', 'Space Ranger', 'object', 'A space ranger in a white suit and green trim, with a dark visor helmet.', 0.42, v.cells()),
+    finalize('space-ranger', 'Space Ranger', 'object', 'A space ranger in a white suit and green trim, with a dark visor helmet.', 0.16, v.cells()),
     'character',
   );
 }
@@ -493,7 +493,7 @@ function cowboy(): Blueprint {
   fill(v, -3, 3, 24, 25, 1, 3, 'paint', hat);
   fill(v, -3, 3, 24, 24, 1, 3, 'paint', hatDark);
   return tagged(
-    finalize('cowboy', 'Cowboy', 'object', 'A cowboy in a wide-brim brown hat, red neckerchief, tan jacket and boots.', 0.42, v.cells()),
+    finalize('cowboy', 'Cowboy', 'object', 'A cowboy in a wide-brim brown hat, red neckerchief, tan jacket and boots.', 0.16, v.cells()),
     'character',
   );
 }
@@ -543,7 +543,7 @@ function ninja(): Blueprint {
   dot(v, 3, 22, 0, 'steel', '#f0c04a');
   dot(v, 4, 26, 0, 'steel', steel);
   return tagged(
-    finalize('ninja', 'Ninja', 'object', 'A ninja in a black hooded suit with a red sash and a sword on the back.', 0.42, v.cells()),
+    finalize('ninja', 'Ninja', 'object', 'A ninja in a black hooded suit with a red sash and a sword on the back.', 0.16, v.cells()),
     'character',
   );
 }
@@ -601,7 +601,7 @@ function pirate(): Blueprint {
   dot(v, -6, 21, 1, 'paint', bandana);
   dot(v, -6, 20, 1, 'paint', bandana);
   return tagged(
-    finalize('pirate', 'Pirate', 'object', 'A pirate with a red bandana, black beard, striped shirt and a cutlass.', 0.42, v.cells()),
+    finalize('pirate', 'Pirate', 'object', 'A pirate with a red bandana, black beard, striped shirt and a cutlass.', 0.16, v.cells()),
     'character',
   );
 }
@@ -656,7 +656,7 @@ function princess(): Blueprint {
   for (const x of [-3, -1, 1, 3]) dot(v, x, 26, 2, 'paint', gold);
   dot(v, 0, 25, 3, 'paint', gem);
   return tagged(
-    finalize('princess', 'Princess', 'object', 'A princess with a gold crown, long blonde hair and a flowing pink gown.', 0.42, v.cells()),
+    finalize('princess', 'Princess', 'object', 'A princess with a gold crown, long blonde hair and a flowing pink gown.', 0.16, v.cells()),
     'character',
   );
 }

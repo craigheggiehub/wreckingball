@@ -72,7 +72,7 @@ function giantRubberDuck(): Blueprint {
   v.set(0, 6, 6, 'paint', tone(orangeDark, 0, 6, 6, 0.05));
 
   return tagged(
-    finalize('giant-rubber-duck', 'Giant Rubber Duck', 'object', 'A giant yellow rubber duck with an orange bill, round body and stubby wings.', 0.42, v.cells()),
+    finalize('giant-rubber-duck', 'Giant Rubber Duck', 'object', 'A giant yellow rubber duck with an orange bill, round body and stubby wings.', 0.24, v.cells()),
     'random',
   );
 }
@@ -113,7 +113,7 @@ function giantDoughnut(): Blueprint {
   });
 
   return tagged(
-    finalize('giant-doughnut', 'Giant Doughnut', 'object', 'A giant ring doughnut with pink icing and colourful sprinkles.', 0.4, v.cells()),
+    finalize('giant-doughnut', 'Giant Doughnut', 'object', 'A giant ring doughnut with pink icing and colourful sprinkles.', 0.22, v.cells()),
     'random',
   );
 }
@@ -143,7 +143,7 @@ function iceLolly(): Blueprint {
   }
 
   return tagged(
-    finalize('ice-lolly', 'Ice Lolly', 'object', 'A tall ice lolly with pink, cream and blue layers on two wooden sticks.', 0.42, v.cells()),
+    finalize('ice-lolly', 'Ice Lolly', 'object', 'A tall ice lolly with pink, cream and blue layers on two wooden sticks.', 0.2, v.cells()),
     'random',
   );
 }
@@ -194,7 +194,7 @@ function shipAnchor(): Blueprint {
   put(9, 10);
 
   return tagged(
-    finalize('ship-anchor', "Ship's Anchor", 'object', "A heavy dark steel ship's anchor with a top ring, crossbar and curved flukes.", 0.42, v.cells()),
+    finalize('ship-anchor', "Ship's Anchor", 'object', "A heavy dark steel ship's anchor with a top ring, crossbar and curved flukes.", 0.18, v.cells()),
     'random',
   );
 }
@@ -247,7 +247,7 @@ function treasureChest(): Blueprint {
   coin(4, 2, 5);
 
   return tagged(
-    finalize('treasure-chest', 'Treasure Chest', 'object', 'A wooden treasure chest with gold straps, a lock and spilled gold coins.', 0.42, v.cells()),
+    finalize('treasure-chest', 'Treasure Chest', 'object', 'A wooden treasure chest with gold straps, a lock and spilled gold coins.', 0.24, v.cells()),
     'random',
   );
 }
@@ -279,7 +279,7 @@ function genieLamp(): Blueprint {
     bar(x, y, goldDark);
   }
 
-  const bp = finalize('genie-lamp', 'Genie Lamp', 'object', 'A shiny gold oil lamp with a long spout, looped handle and small lid.', 0.38, v.cells());
+  const bp = finalize('genie-lamp', 'Genie Lamp', 'object', 'A shiny gold oil lamp with a long spout, looped handle and small lid.', 0.22, v.cells());
   return tagged(bp, 'random');
 }
 
@@ -324,7 +324,7 @@ function cauldron(): Blueprint {
   }
 
   return tagged(
-    finalize('cauldron', "Witch's Cauldron", 'object', 'A black iron cauldron on four legs, full of bubbling green brew.', 0.42, v.cells()),
+    finalize('cauldron', "Witch's Cauldron", 'object', 'A black iron cauldron on four legs, full of bubbling green brew.', 0.22, v.cells()),
     'random',
   );
 }
@@ -373,7 +373,7 @@ function giantPencil(): Blueprint {
   put(17, [[0, 0]], 'dark', lead);
 
   return tagged(
-    finalize('giant-pencil', 'Giant Pencil', 'object', 'A huge yellow pencil with a pink eraser, steel band and sharpened wooden tip.', 0.4, v.cells()),
+    finalize('giant-pencil', 'Giant Pencil', 'object', 'A huge yellow pencil with a pink eraser, steel band and sharpened wooden tip.', 0.2, v.cells()),
     'random',
   );
 }
@@ -429,7 +429,7 @@ function giantTeacup(): Blueprint {
   for (const [x, y] of steam) v.set(x, y, cz, 'paint', tone('#e9eef2', x, y, cz, 0.04));
 
   return tagged(
-    finalize('giant-teacup', 'Giant Teacup', 'object', 'A giant white teacup with blue stripes, a curved handle, saucer and steam.', 0.4, v.cells()),
+    finalize('giant-teacup', 'Giant Teacup', 'object', 'A giant white teacup with blue stripes, a curved handle, saucer and steam.', 0.2, v.cells()),
     'random',
   );
 }
@@ -466,7 +466,7 @@ function meteorite(): Blueprint {
   }
 
   return tagged(
-    finalize('meteorite', 'Meteorite', 'object', 'A dark space rock with glowing orange cracks across its surface.', 0.42, v.cells()),
+    finalize('meteorite', 'Meteorite', 'object', 'A dark space rock with glowing orange cracks across its surface.', 0.22, v.cells()),
     'random',
   );
 }
@@ -494,7 +494,7 @@ function tumbleweed(): Blueprint {
   }
 
   return tagged(
-    finalize('tumbleweed', 'Tumbleweed', 'object', 'A round tangle of dry brown twigs, ready to roll.', 0.4, v.cells()),
+    finalize('tumbleweed', 'Tumbleweed', 'object', 'A round tangle of dry brown twigs, ready to roll.', 0.22, v.cells()),
     'random',
   );
 }
@@ -554,7 +554,7 @@ function giantBoot(): Blueprint {
   }
 
   return tagged(
-    finalize('giant-boot', 'Giant Boot', 'object', 'A giant brown leather work boot with a thick sole, rounded toe and pale laces.', 0.42, v.cells()),
+    finalize('giant-boot', 'Giant Boot', 'object', 'A giant brown leather work boot with a thick sole, rounded toe and pale laces.', 0.22, v.cells()),
     'random',
   );
 }
@@ -630,7 +630,7 @@ function gardenGnome(): Blueprint {
   }
 
   return tagged(
-    finalize('garden-gnome', 'Garden Gnome', 'object', 'A garden gnome with a tall red hat, white beard and blue tunic.', 0.4, v.cells()),
+    finalize('garden-gnome', 'Garden Gnome', 'object', 'A garden gnome with a tall red hat, white beard and blue tunic.', 0.18, v.cells()),
     'random',
   );
 }
@@ -667,7 +667,7 @@ function discoBall(): Blueprint {
   for (let y = 1; y <= 2; y++) v.set(5, y, 4, 'steel', tone('#515a61', 5, y, 4, 0.05));
 
   return tagged(
-    finalize('disco-ball', 'Disco Ball', 'object', 'A silver mirrored disco ball on a short stand, flecked with bright coloured tiles.', 0.4, v.cells()),
+    finalize('disco-ball', 'Disco Ball', 'object', 'A silver mirrored disco ball on a short stand, flecked with bright coloured tiles.', 0.22, v.cells()),
     'random',
   );
 }
@@ -703,7 +703,7 @@ function goldBars(): Blueprint {
   v.set(6, 0, 3, 'paint', tone(goldDark, 6, 0, 3, 0.05));
 
   return tagged(
-    finalize('gold-bars', 'Gold Bars', 'object', 'A neat pyramid of six shiny gold bars with a couple of loose coins.', 0.42, v.cells()),
+    finalize('gold-bars', 'Gold Bars', 'object', 'A neat pyramid of six shiny gold bars with a couple of loose coins.', 0.2, v.cells()),
     'random',
   );
 }
@@ -768,7 +768,7 @@ function flyingSaucer(): Blueprint {
   v.set(7, 7, 5, 'rubber', ink);
 
   return tagged(
-    finalize('ufo', 'Flying Saucer', 'object', 'A silver flying saucer on four short legs, with a glass dome and a green alien inside.', 0.42, v.cells()),
+    finalize('ufo', 'Flying Saucer', 'object', 'A silver flying saucer on four short legs, with a glass dome and a green alien inside.', 0.22, v.cells()),
     'random',
   );
 }

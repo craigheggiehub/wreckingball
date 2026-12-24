@@ -86,7 +86,7 @@ function teddyBear(): Blueprint {
     v.set(x, y, 5, 'paint', tone(red, x, y, 5, 0.05));
   }
   return tagged(
-    finalize('teddy-bear', 'Teddy Bear', 'object', 'A soft brown teddy bear with round ears, a pale snout and a red bow tie.', 0.42, v.cells()),
+    finalize('teddy-bear', 'Teddy Bear', 'object', 'A soft brown teddy bear with round ears, a pale snout and a red bow tie.', 0.14, v.cells()),
     'toy',
   );
 }
@@ -139,7 +139,7 @@ function toyRobot(): Blueprint {
   v.set(4, 19, 2, 'paint', tone(red, 4, 19, 2, 0.05));
 
   return tagged(
-    finalize('toy-robot', 'Toy Robot', 'object', 'A boxy tin toy robot with a chest dial, pincer claws, glowing eyes and an antenna.', 0.4, v.cells()),
+    finalize('toy-robot', 'Toy Robot', 'object', 'A boxy tin toy robot with a chest dial, pincer claws, glowing eyes and an antenna.', 0.13, v.cells()),
     'toy',
   );
 }
@@ -191,7 +191,7 @@ function rockingHorse(): Blueprint {
   v.set(13, 12, 4, 'rubber', ink);
 
   return tagged(
-    finalize('rocking-horse', 'Rocking Horse', 'object', 'A white toy horse with a red saddle and a brown mane, rocking on curved wooden rails.', 0.4, v.cells()),
+    finalize('rocking-horse', 'Rocking Horse', 'object', 'A white toy horse with a red saddle and a brown mane, rocking on curved wooden rails.', 0.14, v.cells()),
     'toy',
   );
 }
@@ -215,7 +215,7 @@ function alphabetBlocks(): Blueprint {
   stampLetters(v, 'A', 4, 9, 4, ink);
 
   return tagged(
-    finalize('alphabet-blocks', 'Alphabet Blocks', 'object', 'Three giant painted play blocks stacked up, with the letters A, B and C on the front.', 0.45, v.cells()),
+    finalize('alphabet-blocks', 'Alphabet Blocks', 'object', 'Three giant painted play blocks stacked up, with the letters A, B and C on the front.', 0.16, v.cells()),
     'toy',
   );
 }
@@ -271,7 +271,7 @@ function toyTrain(): Blueprint {
   v.set(2, 9, 1, 'steel', tone(steel, 2, 9, 1, 0.05));
 
   return tagged(
-    finalize('toy-train', 'Toy Train', 'object', 'A colourful wind-up steam engine with a blue boiler, red cab, yellow bands and dark wheels.', 0.42, v.cells()),
+    finalize('toy-train', 'Toy Train', 'object', 'A colourful wind-up steam engine with a blue boiler, red cab, yellow bands and dark wheels.', 0.13, v.cells()),
     'toy',
   );
 }
@@ -331,7 +331,7 @@ function toySoldier(): Blueprint {
   v.set(5, 27, 2, 'paint', tone(red, 5, 27, 2, 0.05));
 
   return tagged(
-    finalize('toy-soldier', 'Toy Soldier', 'object', 'A tall toy guard in a red coat and black bearskin hat, holding a rifle at his side.', 0.36, v.cells()),
+    finalize('toy-soldier', 'Toy Soldier', 'object', 'A tall toy guard in a red coat and black bearskin hat, holding a rifle at his side.', 0.12, v.cells()),
     'toy',
   );
 }
@@ -373,7 +373,7 @@ function spinningTop(): Blueprint {
   v.set(4, 10, 4, 'paint', tone(yellow, 4, 10, 4, 0.04));
 
   return tagged(
-    finalize('spinning-top', 'Spinning Top', 'object', 'A wide spinning top with red and yellow stripes, a blue rim and a wooden handle peg.', 0.42, v.cells()),
+    finalize('spinning-top', 'Spinning Top', 'object', 'A wide spinning top with red and yellow stripes, a blue rim and a wooden handle peg.', 0.14, v.cells()),
     'toy',
   );
 }
@@ -439,7 +439,7 @@ function puzzleCube(): Blueprint {
   }
 
   return tagged(
-    finalize('puzzle-cube', 'Puzzle Cube', 'object', 'A colourful twisty puzzle cube with a mixed 3 by 3 grid of bright stickers on every face.', 0.55, v.cells()),
+    finalize('puzzle-cube', 'Puzzle Cube', 'object', 'A colourful twisty puzzle cube with a mixed 3 by 3 grid of bright stickers on every face.', 0.22, v.cells()),
     'toy',
   );
 }
@@ -482,7 +482,7 @@ function toyDrum(): Blueprint {
   }
 
   return tagged(
-    finalize('toy-drum', 'Toy Drum', 'object', 'A round red toy drum with a cream zigzag band, blue rims and two crossed wooden sticks.', 0.45, v.cells()),
+    finalize('toy-drum', 'Toy Drum', 'object', 'A round red toy drum with a cream zigzag band, blue rims and two crossed wooden sticks.', 0.15, v.cells()),
     'toy',
   );
 }
@@ -525,7 +525,7 @@ function yoYo(): Blueprint {
   }
 
   return tagged(
-    finalize('yo-yo', 'Yo-Yo', 'object', 'A big red and yellow yo-yo with a blue hub and a long pale string looped over the top.', 0.36, v.cells()),
+    finalize('yo-yo', 'Yo-Yo', 'object', 'A big red and yellow yo-yo with a blue hub and a long pale string looped over the top.', 0.12, v.cells()),
     'toy',
   );
 }
@@ -601,7 +601,7 @@ function jackInTheBox(): Blueprint {
   }
 
   return tagged(
-    finalize('jack-in-the-box', 'Jack-in-the-Box', 'object', 'A red and yellow patterned box with its lid open and a grinning jester on a steel spring.', 0.36, v.cells()),
+    finalize('jack-in-the-box', 'Jack-in-the-Box', 'object', 'A red and yellow patterned box with its lid open and a grinning jester on a steel spring.', 0.13, v.cells()),
     'toy',
   );
 }
@@ -675,7 +675,7 @@ function toyRocket(): Blueprint {
   }
 
   return tagged(
-    finalize('toy-rocket', 'Toy Rocket', 'object', 'A chunky white and red toy rocket with a glass porthole, red fins and a burning flame.', 0.42, v.cells()),
+    finalize('toy-rocket', 'Toy Rocket', 'object', 'A chunky white and red toy rocket with a glass porthole, red fins and a burning flame.', 0.14, v.cells()),
     'toy',
   );
 }

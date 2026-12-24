@@ -52,7 +52,7 @@ function dog(): Blueprint {
     v.set(10, y, 0, 'paint', tone(y === 11 ? cream : fur, 10, y, 0, 0.05));
   }
   return tagged(
-    finalize('dog', 'Dog', 'object', 'A friendly brown dog with floppy ears, a cream chest and an upturned tail.', 0.42, v.cells()),
+    finalize('dog', 'Dog', 'object', 'A friendly brown dog with floppy ears, a cream chest and an upturned tail.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -86,7 +86,7 @@ function cat(): Blueprint {
     v.set(7, y, 0, 'paint', tone(y === 3 ? dark : orange, 7, y, 0, 0.05));
   }
   return tagged(
-    finalize('cat', 'Cat', 'object', 'A sitting orange tabby cat with a white chest, pointed ears and green eyes.', 0.42, v.cells()),
+    finalize('cat', 'Cat', 'object', 'A sitting orange tabby cat with a white chest, pointed ears and green eyes.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -116,7 +116,7 @@ function rabbit(): Blueprint {
   v.set(6, 1, 0, 'paint', tone(cream, 6, 1, 0, 0.04));
   v.set(6, 2, 0, 'paint', tone(cream, 6, 2, 0, 0.04));
   return tagged(
-    finalize('rabbit', 'Rabbit', 'object', 'A grey-brown rabbit with long pink-lined ears, a cream chest and a fluffy tail.', 0.4, v.cells()),
+    finalize('rabbit', 'Rabbit', 'object', 'A grey-brown rabbit with long pink-lined ears, a cream chest and a fluffy tail.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -154,7 +154,7 @@ function elephant(): Blueprint {
   // Tail.
   for (let y = 6; y <= 8; y++) v.set(10, y, 1, 'paint', tone(greyDark, 10, y, 1, 0.05));
   return tagged(
-    finalize('elephant', 'Elephant', 'object', 'A grey elephant with wide ears, ivory tusks and a long curling trunk.', 0.4, v.cells()),
+    finalize('elephant', 'Elephant', 'object', 'A grey elephant with wide ears, ivory tusks and a long curling trunk.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -200,7 +200,7 @@ function giraffe(): Blueprint {
   for (let y = 10; y <= 12; y++) v.set(8, y, 1, 'paint', tone(yellow, 8, y, 1, 0.05));
   v.set(8, 9, 1, 'paint', dark);
   return tagged(
-    finalize('giraffe', 'Giraffe', 'object', 'A tall yellow giraffe with brown patches, a long neck and two small horns.', 0.36, v.cells()),
+    finalize('giraffe', 'Giraffe', 'object', 'A tall yellow giraffe with brown patches, a long neck and two small horns.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -242,7 +242,7 @@ function lion(): Blueprint {
   v.set(10, 10, 0, 'paint', mane);
   v.set(10, 11, 0, 'paint', mane);
   return tagged(
-    finalize('lion', 'Lion', 'object', 'A golden lion with a thick dark mane, cream muzzle and a tufted tail.', 0.42, v.cells()),
+    finalize('lion', 'Lion', 'object', 'A golden lion with a thick dark mane, cream muzzle and a tufted tail.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -279,7 +279,7 @@ function panda(): Blueprint {
   v.set(5, 10, 4, 'paint', white);
   v.set(4, 9, 4, 'rubber', black);
   return tagged(
-    finalize('panda', 'Panda', 'object', 'A round black-and-white panda with black eye patches and small round ears.', 0.42, v.cells()),
+    finalize('panda', 'Panda', 'object', 'A round black-and-white panda with black eye patches and small round ears.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -308,7 +308,7 @@ function penguin(): Blueprint {
     for (let z = 3; z <= 5; z++) v.set(x, 0, z, 'paint', tone(orange, x, 0, z, 0.05));
   }
   return tagged(
-    finalize('penguin', 'Penguin', 'object', 'A black-and-white penguin with a white belly, orange beak and orange feet.', 0.42, v.cells()),
+    finalize('penguin', 'Penguin', 'object', 'A black-and-white penguin with a white belly, orange beak and orange feet.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -351,7 +351,7 @@ function kangaroo(): Blueprint {
   fill(v, 0, 3, 0, 1, 0, 1, fur);
   fill(v, 2, 3, 2, 3, 0, 1, fur);
   return tagged(
-    finalize('kangaroo', 'Kangaroo', 'object', 'A brown kangaroo standing tall with long ears, big feet and a thick tail.', 0.4, v.cells()),
+    finalize('kangaroo', 'Kangaroo', 'object', 'A brown kangaroo standing tall with long ears, big feet and a thick tail.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -380,7 +380,7 @@ function polarBear(): Blueprint {
   v.set(6, 9, 6, 'rubber', dark);
   eyes(v, [5, 7], 11, 5);
   return tagged(
-    finalize('polar-bear', 'Polar Bear', 'object', 'A big white polar bear with small round ears and a black nose.', 0.4, v.cells()),
+    finalize('polar-bear', 'Polar Bear', 'object', 'A big white polar bear with small round ears and a black nose.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -418,7 +418,7 @@ function parrot(): Blueprint {
   }
   v.set(3, 1, 2, 'rubber', '#2a2a2a');
   return tagged(
-    finalize('parrot', 'Parrot', 'object', 'A bright red parrot with blue wings, a hooked yellow beak and a long tail.', 0.4, v.cells()),
+    finalize('parrot', 'Parrot', 'object', 'A bright red parrot with blue wings, a hooked yellow beak and a long tail.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -461,7 +461,7 @@ function owl(): Blueprint {
   v.set(2, 0, 4, 'paint', orange);
   v.set(5, 0, 4, 'paint', orange);
   return tagged(
-    finalize('owl', 'Owl', 'object', 'A brown owl with big yellow eyes, ear tufts and a speckled cream belly.', 0.4, v.cells()),
+    finalize('owl', 'Owl', 'object', 'A brown owl with big yellow eyes, ear tufts and a speckled cream belly.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -502,7 +502,7 @@ function turtle(): Blueprint {
   v.set(5, 3, 6, 'paint', '#3d6b2d');
   v.set(10, 1, 0, 'paint', green);
   return tagged(
-    finalize('turtle', 'Turtle', 'object', 'A green turtle with a domed dark-green shell, stubby legs and a small tail.', 0.4, v.cells()),
+    finalize('turtle', 'Turtle', 'object', 'A green turtle with a domed dark-green shell, stubby legs and a small tail.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -553,7 +553,7 @@ function dinosaur(): Blueprint {
   for (const x of [4, 6, 8]) v.set(x, 13, 5, 'paint', white);
   for (const x of [5, 7]) v.set(x, 13, 5, 'paint', '#253d2b');
   return tagged(
-    finalize('dinosaur', 'Dinosaur', 'object', 'A green T-rex style dinosaur with a big toothy head, short arms and a long tail.', 0.4, v.cells()),
+    finalize('dinosaur', 'Dinosaur', 'object', 'A green T-rex style dinosaur with a big toothy head, short arms and a long tail.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -593,7 +593,7 @@ function frog(): Blueprint {
   v.set(2, 3, 4, 'paint', greenDark);
   v.set(6, 3, 4, 'paint', greenDark);
   return tagged(
-    finalize('frog', 'Frog', 'object', 'A squat green frog with bulging eyes on top and a wide smile.', 0.38, v.cells()),
+    finalize('frog', 'Frog', 'object', 'A squat green frog with bulging eyes on top and a wide smile.', 0.2, v.cells()),
     'animal',
   );
 }
@@ -639,7 +639,7 @@ function monkey(): Blueprint {
   for (let y = 3; y <= 5; y++) v.set(8, y, 0, 'paint', tone(brown, 8, y, 0, 0.05));
   v.set(8, 5, 1, 'paint', brown);
   return tagged(
-    finalize('monkey', 'Monkey', 'object', 'A brown monkey with big round ears, a tan face, long arms and a curled tail.', 0.4, v.cells()),
+    finalize('monkey', 'Monkey', 'object', 'A brown monkey with big round ears, a tan face, long arms and a curled tail.', 0.2, v.cells()),
     'animal',
   );
 }
